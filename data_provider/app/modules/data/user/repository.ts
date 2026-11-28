@@ -88,9 +88,9 @@ function errorCode(err: unknown): string | undefined {
 function translate(err: unknown): unknown {
   switch (errorCode(err)) {
     case 'P2002':
-      return new UserError(409, 'A user with this email already exists');
+      return new UserError(409, 'Пользователь с таким email уже есть');
     case 'P2003':
-      return new UserError(409, 'The user still has calls');
+      return new UserError(409, 'У пользователя ещё есть звонки');
     default:
       return err;
   }

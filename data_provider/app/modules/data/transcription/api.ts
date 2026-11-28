@@ -65,7 +65,7 @@ export async function handleTranscriptionRequest(req: IncomingMessage, res: Serv
     } catch (err) {
       const status = err instanceof TranscriptionError ? err.status : 500;
       if (status === 500) console.error(err);
-      sendJson(res, status, { error: status === 500 ? 'Internal server error' : (err as Error).message });
+      sendJson(res, status, { error: status === 500 ? 'Внутренняя ошибка сервера' : (err as Error).message });
     }
     return true;
   }
@@ -78,7 +78,7 @@ async function readJson(req: IncomingMessage) {
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
-    throw new TranscriptionError(400, 'Body must be valid JSON');
+    throw new TranscriptionError(400, 'Тело запроса должно быть корректным JSON');
   }
 }
 

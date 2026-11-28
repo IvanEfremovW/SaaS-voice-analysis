@@ -34,7 +34,7 @@ export function createFrontendHandler(dir: string) {
     if (path.extname(pathname)) return notFound(res);
 
     const index = path.join(root, 'index.html');
-    if (!(await isFile(index))) return notFound(res, 'The frontend is not built: run "npm run build", or use the Vite dev server');
+    if (!(await isFile(index))) return notFound(res, 'Фронтенд не собран: выполните "npm run build" или используйте dev-сервер Vite');
     return send(res, index);
   };
 }
@@ -50,7 +50,7 @@ async function send(res: ServerResponse, file: string): Promise<void> {
   res.end(data);
 }
 
-function notFound(res: ServerResponse, message = 'Not found'): void {
+function notFound(res: ServerResponse, message = 'Не найдено'): void {
   res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end(message);
 }

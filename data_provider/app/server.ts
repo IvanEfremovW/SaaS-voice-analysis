@@ -19,6 +19,6 @@ http
     if (await handleCallRequest(req, res)) return;
     if (await handleTaskRequest(req, res)) return;
     res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ error: `No route for ${req.method} ${req.url}` }));
+    res.end(JSON.stringify({ error: `Нет маршрута ${req.method} ${req.url}` }));
   })
-  .listen(config.port, () => console.log(`data_provider listening on port ${config.port}`));
+  .listen(config.port, () => console.log(`data_provider слушает порт ${config.port}`));

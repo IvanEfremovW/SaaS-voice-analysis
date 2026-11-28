@@ -1,15 +1,27 @@
-import { Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
+import { useEffect } from 'react';
+import { Form, Link, useActionData, useLoaderData, useNavigation, useRevalidator } from 'react-router';
 import { StatusBadge } from '#frontend/components/StatusBadge.tsx';
-import { DIRECTION_LABELS, formatDate, formatDuration, formatSize } from '#frontend/format.ts';
+import { DIRECTION_LABELS, TASK_STATUS_LABELS, formatDate, formatDuration, formatSize } from '#frontend/format.ts';
 import type { callAction, callLoader } from './route.ts';
+
+const REFRESH_MS = 5000;
 
 export function CallPage() {
   const call = useLoaderData<typeof callLoader>();
   // What callAction returned, once the form has been sent.
   const result = useActionData<typeof callAction>();
   const navigation = useNavigation();
-  // A worker is busy with the call (the backend refuses a new transcription then).
-  const inProgress = call.status === 'TRANSCRIBING' || call.status === 'ANALYZING';
+  const revalidator = useRevalidator();
+  const task = call.transcriptionTask;
+  // The transcription is queued or running (the backend refuses a new one then).
+  const inProgress = task?.status === 'QUEUED' || task?.status === 'RUNNING';
+
+  // While the worker is busy, the loader runs again every few seconds, so the page shows when it is done.
+  useEffect(() => {
+    if (!inProgress) return;
+    const timer = setInterval(() => revalidator.revalidate(), REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [inProgress, revalidator]);
 
   return (
     <>
@@ -83,6 +95,13 @@ export function CallPage() {
           <p className="muted">Транскрибации нет</p>
         )}
 
+        {task && (
+          <p className="muted">
+            Последний запуск: {TASK_STATUS_LABELS[task.status]}, {formatDate(task.finishedAt ?? task.startedAt ?? task.createdAt)}
+            {task.error && <span className="error"> — {task.error}</span>}
+          </p>
+        )}
+
         {/* Sends a POST to this page's URL, which runs callAction. */}
         <Form
           method="post"
@@ -93,8 +112,6 @@ export function CallPage() {
           <button type="submit" disabled={inProgress || navigation.state !== 'idle'}>
             {call.transcription ? 'Перегенерировать' : 'Сгенерировать'}
           </button>{' '}
-          {inProgress && <span className="muted">Звонок сейчас обрабатывается</span>}
-          {result?.error === null && <span className="muted">Запрос на транскрибацию отправлен</span>}
           {result?.error && <span className="error">{result.error}</span>}
         </Form>
       </section>

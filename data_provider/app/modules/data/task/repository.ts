@@ -18,7 +18,7 @@ export class TaskRepository {
       });
       return toTask(row);
     } catch (err) {
-      if (errorCode(err) === 'P2003') throw new TaskError(400, `Call ${callId} does not exist`);
+      if (errorCode(err) === 'P2003') throw new TaskError(400, `Звонка ${callId} нет`);
       throw err;
     }
   }

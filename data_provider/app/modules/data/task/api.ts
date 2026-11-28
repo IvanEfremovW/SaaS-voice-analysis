@@ -70,7 +70,7 @@ export async function handleTaskRequest(req: IncomingMessage, res: ServerRespons
       const known = KNOWN_ERRORS.some((E) => err instanceof E);
       const status = known ? (err as TaskError).status : 500;
       if (!known) console.error(err);
-      sendJson(res, status, { error: known ? (err as Error).message : 'Internal server error' });
+      sendJson(res, status, { error: known ? (err as Error).message : 'Внутренняя ошибка сервера' });
     }
     return true;
   }
@@ -83,7 +83,7 @@ async function readJson(req: IncomingMessage) {
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
-    throw new TaskError(400, 'Body must be valid JSON');
+    throw new TaskError(400, 'Тело запроса должно быть корректным JSON');
   }
 }
 

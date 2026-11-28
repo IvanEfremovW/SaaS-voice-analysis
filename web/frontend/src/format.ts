@@ -1,4 +1,4 @@
-import type { CallDirection, CallStatus } from '#backend/modules/call/entity.ts';
+import type { CallDirection, CallStatus, TaskStatus } from '#backend/modules/call/entity.ts';
 import type { UserRole } from '#backend/modules/user/entity.ts';
 
 export const STATUS_LABELS: Record<CallStatus, string> = {
@@ -13,6 +13,13 @@ export const STATUS_LABELS: Record<CallStatus, string> = {
 export const DIRECTION_LABELS: Record<CallDirection, string> = {
   INCOMING: 'Входящий',
   OUTGOING: 'Исходящий',
+};
+
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  QUEUED: 'в очереди',
+  RUNNING: 'выполняется',
+  SUCCEEDED: 'готово',
+  FAILED: 'ошибка',
 };
 
 export const ROLE_LABELS: Record<UserRole, string> = {

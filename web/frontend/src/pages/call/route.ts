@@ -18,8 +18,9 @@ export async function callAction({ params }: ActionFunctionArgs) {
     return { error: null };
   } catch (err) {
     // Shown next to the button instead of replacing the page with ErrorPage.
-    if (err instanceof HttpError) return { error: err.message };
-    throw err;
+    if (!(err instanceof HttpError)) throw err;
+    // 409: the call already has an unfinished task, e.g. someone else asked for a transcription first.
+    return { error: err.status === 409 ? 'Этот звонок уже обрабатывается — дождитесь окончания и обновите страницу' : err.message };
   }
 }
 

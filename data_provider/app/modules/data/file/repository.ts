@@ -81,9 +81,9 @@ function errorCode(err: unknown): string | undefined {
 function translate(err: unknown): unknown {
   switch (errorCode(err)) {
     case 'P2002':
-      return new FileError(409, 'The same file is already stored');
+      return new FileError(409, 'Такой файл уже сохранён');
     case 'P2003':
-      return new FileError(409, 'The file is used by a call or a transcription');
+      return new FileError(409, 'Файл используется звонком или транскрибацией');
     default:
       return err;
   }

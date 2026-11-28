@@ -2,7 +2,7 @@
 
 function required(name: string): string {
   const value = process.env[name];
-  if (!value) throw new Error(`Environment variable ${name} is not set (see .env.example)`);
+  if (!value) throw new Error(`Не задана переменная окружения ${name} (см. .env.example)`);
   return value;
 }
 

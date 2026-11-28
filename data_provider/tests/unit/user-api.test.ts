@@ -103,7 +103,7 @@ describe('user routes', () => {
     mock.method(userService, 'list', async () => Promise.reject(new Error('connection refused at 10.0.0.5')));
     const res = await fetch(`${base}/users`);
     assert.equal(res.status, 500);
-    assert.equal((await res.json()).error, 'Internal server error');
+    assert.equal((await res.json()).error, 'Внутренняя ошибка сервера');
   });
 
   it('leaves other routes to the caller', async () => {

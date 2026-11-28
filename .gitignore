@@ -218,3 +218,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Env files with real values; the *.example ones next to them are committed
+.env.dev
+.env.prod

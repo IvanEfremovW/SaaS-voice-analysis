@@ -43,7 +43,7 @@ describe('call routes', () => {
     mock.method(callService, 'list', async () => Promise.reject(new Error('connect ECONNREFUSED')));
     const res = await fetch(`${base}/api/calls`);
     assert.equal(res.status, 500);
-    assert.equal((await res.json()).error, 'Internal server error');
+    assert.equal((await res.json()).error, 'Внутренняя ошибка сервера');
   });
 
   it('GET /api/calls/:id/recording streams the file with its name', async () => {

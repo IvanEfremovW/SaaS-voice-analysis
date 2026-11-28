@@ -134,11 +134,13 @@ pytest audio_preprocessing/tests/ stt/tests/ orchestrator/tests/ -v
 
 ## 6. Асинхронная обработка через Celery и RabbitMQ
 
-Используйте Python 3.11 или новее. Из корня репозитория установите зависимости командой
-`python -m pip install -r requirements.txt` и запустите RabbitMQ.
+Используйте Python 3.11 или новее. Из папки `transcription/` установите зависимости командой
+`python -m pip install -r requirements.txt`. RabbitMQ описан в `docker-compose.yml` в корне
+репозитория; его настройки для разработки (`.env.dev`) совпадают с `CELERY_BROKER_URL` по умолчанию.
 
 ```bash
-docker compose up -d rabbitmq
+# из корня репозитория
+docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml up -d rabbitmq
 ```
 
 В двух терминалах с одним Python-окружением запустите API и воркер.
@@ -249,3 +251,42 @@ API закрыт. Для старых заданий `by-path` действуе�
 
 Для проверки контракта и восстановления заданий запустите
 `python -m pytest orchestrator/tests/test_jobs.py -q`.
+
+## 7. Задания data_provider
+
+В общей системе (`docker-compose.yml` в корне репозитория) записи и результаты хранит data_provider —
+общее хранилище, которое ничего не вызывает само. Задания транскрибации модуль создаёт и ведёт сам
+(пакет `orchestrator/tasks/`), SQLite из `jobs/` здесь не используется:
+
+1. Сервис, которому нужна транскрибация (web, позже — импорт из CRM), вызывает
+   `POST /api/v1/calls/{call_id}/transcription` → HTTP 202 `{"task_id": ..., "status": "queued"}`.
+   Тело необязательно: параметры `JobRequest` (например, `{"variant_id": "vad_5s_beam1"}`).
+2. API проверяет параметры, создаёт в data_provider задание `TRANSCRIPTION` с этими параметрами в `metadata`
+   и публикует его ID в очередь RabbitMQ. Если очередь недоступна, задание сразу переходит в `FAILED`.
+3. Воркер переводит задание в `RUNNING`, скачивает запись звонка из data_provider и выполняет
+   полный конвейер (`execute_job`, режим `pipeline`).
+4. Результат (`TranscriptionResult` в JSON с полем `task_id`) сохраняется как транскрибация звонка,
+   задание переходит в `SUCCEEDED`; при ошибке — в `FAILED` с причиной. Статус звонка data_provider меняет сам.
+
+Пустые параметры — настройки по умолчанию и модель из `STT_MODEL_SIZE`. Если data_provider недоступен,
+Celery повторяет задание через 30 секунд.
+
+| Ответ API | Когда |
+| --- | --- |
+| 400 | Звонка нет в data_provider |
+| 409 | У звонка уже есть незавершённое задание |
+| 422 | Неверные параметры конвейера |
+| 502 | data_provider недоступен |
+| 503 | Очередь недоступна |
+
+| Компонент | Команда в Docker |
+| --- | --- |
+| API | `python -m uvicorn orchestrator.tasks.api:app --host 0.0.0.0 --port 8003` |
+| Воркер | `python -m celery -A orchestrator.tasks.worker:app worker --pool=solo --concurrency=1` |
+
+| Переменная | По умолчанию |
+| --- | --- |
+| `DATA_PROVIDER_URL` | `http://127.0.0.1:8030` |
+| `CELERY_BROKER_URL` | `amqp://transcription:transcription-local@127.0.0.1:5672//` |
+
+Проверка: `python -m pytest orchestrator/tests/test_tasks.py -q`.

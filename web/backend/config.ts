@@ -2,13 +2,14 @@
 
 function required(name: string): string {
   const value = process.env[name];
-  if (!value) throw new Error(`Environment variable ${name} is not set (see .env.example)`);
+  if (!value) throw new Error(`Не задана переменная окружения ${name} (см. .env.example)`);
   return value;
 }
 
 export const config = {
   port: Number(required('PORT')),
   dataProviderUrl: required('DATA_PROVIDER_URL'),
+  transcriptionUrl: required('TRANSCRIPTION_URL'),
   // There is no login yet: every visitor acts as this user.
   currentUserEmail: required('CURRENT_USER_EMAIL'),
 };

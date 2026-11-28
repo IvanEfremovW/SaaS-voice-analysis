@@ -1,8 +1,7 @@
 import type { DataProvider } from '#backend/infrastructure/data-provider.ts';
-import type { CallStatus } from './entity.ts';
-import type { ProviderCall, ProviderCallFilter, ProviderFile, ProviderTranscription } from './types.ts';
+import type { ProviderCall, ProviderCallFilter, ProviderFile, ProviderTask, ProviderTranscription } from './types.ts';
 
-/** The routes of data_provider for calls, their files and transcriptions. */
+/** The routes of data_provider for calls, their files, transcriptions and tasks. */
 export class CallClient {
   #dataProvider: DataProvider;
 
@@ -16,10 +15,6 @@ export class CallClient {
 
   async get(id: string): Promise<ProviderCall> {
     return (await this.#dataProvider.get<{ call: ProviderCall }>(`/calls/${encodeURIComponent(id)}`)).call;
-  }
-
-  async setStatus(callId: string, value: CallStatus): Promise<void> {
-    await this.#dataProvider.send('PATCH', `/calls/${encodeURIComponent(callId)}/status`, { value });
   }
 
   async getFile(id: string): Promise<ProviderFile> {
@@ -39,8 +34,9 @@ export class CallClient {
     return transcriptions[0] ?? null;
   }
 
-  /** Deletes the transcription with its file. */
-  async deleteTranscription(id: string): Promise<void> {
-    await this.#dataProvider.send('DELETE', `/transcriptions/${encodeURIComponent(id)}`);
+  /** The newest task of this type of the call; null if there was none. */
+  async lastTask(callId: string, type: ProviderTask['type']): Promise<ProviderTask | null> {
+    const { tasks } = await this.#dataProvider.get<{ tasks: ProviderTask[] }>('/tasks', { callId, type });
+    return tasks[0] ?? null;
   }
 }

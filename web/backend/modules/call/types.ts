@@ -1,6 +1,6 @@
 // Answers of data_provider (only the fields the backend uses).
 
-import type { CallDirection, CallStatus } from './entity.ts';
+import type { CallDirection, CallStatus, TaskStatus } from './entity.ts';
 
 export type ProviderCall = {
   id: string;
@@ -30,4 +30,15 @@ export type ProviderTranscription = {
   callId: string;
   fileId: string;
   createdAt: string;
+};
+
+export type ProviderTask = {
+  id: string;
+  callId: string;
+  type: 'TRANSCRIPTION' | 'ANALYSIS';
+  status: TaskStatus;
+  error: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
 };

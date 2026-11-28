@@ -1,0 +1,22 @@
+# Development only: also publishes the inner services on this machine (127.0.0.1), to reach them
+# from the host (a database client, the MinIO and RabbitMQ consoles, running web or a module with npm/python).
+#   docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432"
+  s3:
+    ports:
+      - "127.0.0.1:${S3_HOST_PORT:-9000}:9000"
+      - "127.0.0.1:${S3_CONSOLE_HOST_PORT:-9001}:9001"
+  rabbitmq:
+    ports:
+      - "127.0.0.1:${RABBITMQ_HOST_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_CONSOLE_HOST_PORT:-15672}:15672"
+  data_provider:
+    ports:
+      - "127.0.0.1:${DATA_PROVIDER_HOST_PORT:-8030}:8030"
+  transcription_api:
+    ports:
+      - "127.0.0.1:${TRANSCRIPTION_HOST_PORT:-8003}:8003"

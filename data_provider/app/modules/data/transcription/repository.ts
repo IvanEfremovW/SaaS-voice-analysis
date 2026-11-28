@@ -16,9 +16,9 @@ export class TranscriptionRepository {
     } catch (err) {
       switch (errorCode(err)) {
         case 'P2002':
-          throw new TranscriptionError(409, 'The call or the file already has a transcription');
+          throw new TranscriptionError(409, 'У звонка или файла уже есть транскрибация');
         case 'P2003':
-          throw new TranscriptionError(400, `Call ${callId} does not exist`);
+          throw new TranscriptionError(400, `Звонка ${callId} нет`);
         default:
           throw err;
       }

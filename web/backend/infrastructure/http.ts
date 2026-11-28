@@ -34,7 +34,7 @@ export async function handleRoutes(routes: Route[], req: IncomingMessage, res: S
       if (!(err instanceof HttpError)) console.error(err);
       if (res.headersSent) res.destroy();
       else if (err instanceof HttpError) sendJson(res, err.status, { error: err.message });
-      else sendJson(res, 500, { error: 'Internal server error' });
+      else sendJson(res, 500, { error: 'Внутренняя ошибка сервера' });
     }
     return true;
   }

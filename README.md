@@ -40,3 +40,24 @@ Dashboard представляет собой личный кабинет, в к
 
 ### Развёртывание
 Проект должен быть развёрнут с использованием Docker.
+
+## Запуск
+
+Все сервисы описаны в `docker-compose.yml`, их настройки — в env-файле.
+
+**Разработка.** Скопируйте `.env.dev.example` в `.env.dev` и запустите:
+
+```bash
+docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+```
+
+Сайт откроется на http://localhost:8040. `docker-compose.dev.yml` дополнительно открывает остальные сервисы
+на 127.0.0.1 (порты — в `.env.dev`). Первая транскрибация скачивает модель Whisper.
+
+**Продакшен.** Скопируйте `.env.prod.example` в `.env.prod`, замените все `change-me` и запустите:
+
+```bash
+docker compose --env-file .env.prod up -d --build
+```
+
+Наружу открыт только сайт, остальные сервисы доступны только внутри сети Docker.

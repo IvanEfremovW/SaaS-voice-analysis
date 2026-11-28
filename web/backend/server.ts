@@ -16,6 +16,6 @@ http
 
     if (await handleCallRequest(req, res)) return;
     if (await handleUserRequest(req, res)) return;
-    sendJson(res, 404, { error: `No route for ${req.method} ${pathname}` });
+    sendJson(res, 404, { error: `Нет маршрута ${req.method} ${pathname}` });
   })
-  .listen(config.port, () => console.log(`web listening on port ${config.port}`));
+  .listen(config.port, () => console.log(`web слушает порт ${config.port}`));

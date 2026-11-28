@@ -44,7 +44,7 @@ describe('S3Storage', () => {
 
   it('rejects a URI of another bucket', async () => {
     const { client } = fakeClient();
-    await assert.rejects(new S3Storage(client, 'calls').download('s3://other/x.wav'), /not a file of bucket "calls"/);
+    await assert.rejects(new S3Storage(client, 'calls').download('s3://other/x.wav'), /не файл бакета "calls"/);
   });
 
   it('exists() is false for a missing file', async () => {

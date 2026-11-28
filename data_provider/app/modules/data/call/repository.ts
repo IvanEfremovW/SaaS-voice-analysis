@@ -130,9 +130,9 @@ function translate(err: unknown, userId: string | undefined): unknown {
     // A `connect` to a missing record: the user (the file is created by the service just before).
     case 'P2025':
     case 'P2018':
-      return new CallError(400, `User ${userId} does not exist`);
+      return new CallError(400, `Пользователя ${userId} нет`);
     case 'P2002':
-      return new CallError(409, 'This recording already belongs to another call');
+      return new CallError(409, 'Эта запись уже принадлежит другому звонку');
     default:
       return err;
   }

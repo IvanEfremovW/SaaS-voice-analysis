@@ -29,14 +29,14 @@ export class UserService {
    */
   async current(_req: IncomingMessage): Promise<User> {
     const user = (await this.list()).find((u) => u.email === this.#currentUserEmail);
-    if (!user) throw new HttpError(401, `There is no user ${this.#currentUserEmail} (CURRENT_USER_EMAIL) in data_provider`);
+    if (!user) throw new HttpError(401, `В data_provider нет пользователя ${this.#currentUserEmail} (CURRENT_USER_EMAIL)`);
     return user;
   }
 
   /** Only an admin can delete users, and not themselves. */
   async delete(by: User, id: string): Promise<void> {
-    if (by.role !== 'ADMIN') throw new HttpError(403, 'Only an admin can delete users');
-    if (by.id === id) throw new HttpError(400, 'You cannot delete yourself');
+    if (by.role !== 'ADMIN') throw new HttpError(403, 'Удалять пользователей может только администратор');
+    if (by.id === id) throw new HttpError(400, 'Нельзя удалить самого себя');
     await this.#client.delete(id);
   }
 }

@@ -43,11 +43,11 @@ export class CallService {
 
   async list(filter: CallFilter = {}): Promise<Call[]> {
     if (filter.status !== undefined && !CALL_STATUSES.includes(filter.status)) {
-      throw new CallError(400, `"status" must be one of ${CALL_STATUSES.join(', ')}`);
+      throw new CallError(400, `Поле "status" должно быть одним из: ${CALL_STATUSES.join(', ')}`);
     }
     for (const key of ['from', 'to'] as const) {
       if (filter[key] !== undefined && Number.isNaN(Date.parse(filter[key]))) {
-        throw new CallError(400, `"${key}" must be an ISO-8601 date`);
+        throw new CallError(400, `Поле "${key}" должно быть датой ISO-8601`);
       }
     }
     return this.#calls.list(filter);
@@ -76,7 +76,7 @@ export class CallService {
     }
     await this.#deleteTranscription(id);
     await this.#statuses.update(call.status.id, { value: 'UPLOADED' });
-    await this.#files.delete(call.fileId).catch((err) => console.error(`Old recording ${call.fileId} was not removed:`, err));
+    await this.#files.delete(call.fileId).catch((err) => console.error(`Старая запись ${call.fileId} не удалена:`, err));
     return this.get(id);
   }
 
@@ -89,7 +89,7 @@ export class CallService {
     const call = await this.get(id);
     await this.#deleteTranscription(id);
     if (!(await this.#calls.delete(id))) notFound(id);
-    await this.#files.delete(call.fileId).catch((err) => console.error(`Recording ${call.fileId} was not removed:`, err));
+    await this.#files.delete(call.fileId).catch((err) => console.error(`Запись ${call.fileId} не удалена:`, err));
   }
 
   #uploadRecording({ name, data }: Recording) {
@@ -105,35 +105,35 @@ export class CallService {
 
 /** Checks metadata at runtime (it comes from a request) and returns only the known fields. */
 function validate(input: UpdateCallInput, isCreate: boolean): UpdateCallInput {
-  if (typeof input !== 'object' || input === null) throw new CallError(400, 'Body must be a JSON object');
+  if (typeof input !== 'object' || input === null) throw new CallError(400, 'Тело запроса должно быть JSON-объектом');
   const result: UpdateCallInput = {};
   const required = (key: keyof CallMetadata) => input[key] !== undefined || isCreate;
 
   if (required('userId')) {
-    if (typeof input.userId !== 'string' || !input.userId) throw new CallError(400, '"userId" must be a non-empty string');
+    if (typeof input.userId !== 'string' || !input.userId) throw new CallError(400, 'Поле "userId" должно быть непустой строкой');
     result.userId = input.userId;
   }
   if (required('clientPhone')) {
     if (typeof input.clientPhone !== 'string' || !/^\+?[\d\s()-]{3,32}$/.test(input.clientPhone.trim())) {
-      throw new CallError(400, '"clientPhone" must be a phone number');
+      throw new CallError(400, 'Поле "clientPhone" должно быть номером телефона');
     }
     result.clientPhone = input.clientPhone.trim();
   }
   if (required('direction')) {
     if (!CALL_DIRECTIONS.includes(input.direction as never)) {
-      throw new CallError(400, `"direction" must be one of ${CALL_DIRECTIONS.join(', ')}`);
+      throw new CallError(400, `Поле "direction" должно быть одним из: ${CALL_DIRECTIONS.join(', ')}`);
     }
     result.direction = input.direction as CallMetadata['direction'];
   }
   if (required('startedAt')) {
     if (typeof input.startedAt !== 'string' || Number.isNaN(Date.parse(input.startedAt))) {
-      throw new CallError(400, '"startedAt" must be an ISO-8601 date');
+      throw new CallError(400, 'Поле "startedAt" должно быть датой ISO-8601');
     }
     result.startedAt = input.startedAt;
   }
   if (required('durationSec')) {
     if (!Number.isInteger(input.durationSec) || (input.durationSec as number) < 0) {
-      throw new CallError(400, '"durationSec" must be a whole number of seconds');
+      throw new CallError(400, 'Поле "durationSec" должно быть целым числом секунд');
     }
     result.durationSec = input.durationSec as number;
   }
@@ -141,7 +141,7 @@ function validate(input: UpdateCallInput, isCreate: boolean): UpdateCallInput {
 }
 
 function notFound(id: string): never {
-  throw new CallError(404, `Call ${id} not found`);
+  throw new CallError(404, `Звонок ${id} не найден`);
 }
 
 export const callService = new CallService(new CallRepository(database), fileService, statusService, transcriptionService);

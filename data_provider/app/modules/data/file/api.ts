@@ -77,7 +77,7 @@ export async function handleFileRequest(req: IncomingMessage, res: ServerRespons
     } catch (err) {
       const status = err instanceof FileError ? err.status : 500;
       if (status === 500) console.error(err);
-      sendJson(res, status, { error: status === 500 ? 'Internal server error' : (err as Error).message });
+      sendJson(res, status, { error: status === 500 ? 'Внутренняя ошибка сервера' : (err as Error).message });
     }
     return true;
   }
@@ -90,7 +90,7 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > limit) throw new FileError(413, `The file is larger than ${limit} bytes`);
+    if (size > limit) throw new FileError(413, `Файл больше ${limit} байт`);
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks);

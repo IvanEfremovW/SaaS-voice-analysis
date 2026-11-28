@@ -41,7 +41,7 @@ export class StatusRepository {
       return true;
     } catch (err) {
       if (errorCode(err) === 'P2025') return false;
-      if (errorCode(err) === 'P2003') throw new StatusError(409, 'The status belongs to a call');
+      if (errorCode(err) === 'P2003') throw new StatusError(409, 'Статус принадлежит звонку');
       throw err;
     }
   }

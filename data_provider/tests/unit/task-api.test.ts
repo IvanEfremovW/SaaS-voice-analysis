@@ -80,7 +80,7 @@ describe('task routes', () => {
     mock.method(taskService, 'list', async () => Promise.reject(new Error('connection refused')));
     const failed = await fetch(`${base}/tasks`);
     assert.equal(failed.status, 500);
-    assert.equal((await failed.json()).error, 'Internal server error');
+    assert.equal((await failed.json()).error, 'Внутренняя ошибка сервера');
   });
 
   it('leaves other routes to the caller', async () => {

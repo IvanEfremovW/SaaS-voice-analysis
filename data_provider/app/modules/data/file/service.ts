@@ -22,17 +22,17 @@ export class FileService {
 
   /** Validates the file, stores it in S3 and its metadata in the database. */
   async upload({ name, type, data }: UploadFileInput): Promise<File> {
-    if (typeof name !== 'string' || !name.trim()) throw new FileError(400, '"name" must be a non-empty string');
-    if (!FILE_TYPES.includes(type)) throw new FileError(400, `"type" must be one of ${FILE_TYPES.join(', ')}`);
-    if (data.length === 0) throw new FileError(400, 'The file is empty');
-    if (data.length > this.#maxSizeBytes) throw new FileError(413, `The file is larger than ${this.#maxSizeBytes} bytes`);
+    if (typeof name !== 'string' || !name.trim()) throw new FileError(400, 'Поле "name" должно быть непустой строкой');
+    if (!FILE_TYPES.includes(type)) throw new FileError(400, `Поле "type" должно быть одним из: ${FILE_TYPES.join(', ')}`);
+    if (data.length === 0) throw new FileError(400, 'Файл пустой');
+    if (data.length > this.#maxSizeBytes) throw new FileError(413, `Файл больше ${this.#maxSizeBytes} байт`);
 
     const format = detectFormat(type, data);
-    if (!format) throw new FileError(400, `Unsupported format for a ${type} file`);
+    if (!format) throw new FileError(400, `Неподдерживаемый формат для файла типа ${type}`);
 
     const checksum = createHash('sha256').update(data).digest('hex');
     const duplicate = await this.#files.findByChecksum(checksum);
-    if (duplicate) throw new FileError(409, `The same file is already stored as ${duplicate.id}`);
+    if (duplicate) throw new FileError(409, `Такой файл уже сохранён как ${duplicate.id}`);
 
     const id = randomUUID();
     const month = new Date().toISOString().slice(0, 7).replace('-', '/');
@@ -60,7 +60,7 @@ export class FileService {
 
   async list(type?: FileType): Promise<File[]> {
     if (type !== undefined && !FILE_TYPES.includes(type)) {
-      throw new FileError(400, `"type" must be one of ${FILE_TYPES.join(', ')}`);
+      throw new FileError(400, `Поле "type" должно быть одним из: ${FILE_TYPES.join(', ')}`);
     }
     return (await this.#files.list(type)).map(toFile);
   }
@@ -74,7 +74,7 @@ export class FileService {
   async delete(id: string): Promise<void> {
     const stored = await this.#find(id);
     if (!(await this.#files.delete(id))) throw notFound(id);
-    await this.#storage.delete(stored.uri).catch((err) => console.error(`File ${id} left in storage:`, err));
+    await this.#storage.delete(stored.uri).catch((err) => console.error(`Файл ${id} остался в хранилище:`, err));
   }
 
   async #find(id: string): Promise<StoredFile> {
@@ -89,7 +89,7 @@ function toFile({ uri: _uri, ...file }: StoredFile): File {
 }
 
 function notFound(id: string): FileError {
-  return new FileError(404, `File ${id} not found`);
+  return new FileError(404, `Файл ${id} не найден`);
 }
 
 export const fileService = new FileService(new FileRepository(database), s3Storage, config.maxFileSizeBytes);

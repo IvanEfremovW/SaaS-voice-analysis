@@ -63,7 +63,7 @@ export async function handleStatusRequest(req: IncomingMessage, res: ServerRespo
     } catch (err) {
       const status = err instanceof StatusError ? err.status : 500;
       if (status === 500) console.error(err);
-      sendJson(res, status, { error: status === 500 ? 'Internal server error' : (err as Error).message });
+      sendJson(res, status, { error: status === 500 ? 'Внутренняя ошибка сервера' : (err as Error).message });
     }
     return true;
   }
@@ -79,7 +79,7 @@ async function readJson(req: IncomingMessage) {
   try {
     return JSON.parse(text);
   } catch {
-    throw new StatusError(400, 'Body must be valid JSON');
+    throw new StatusError(400, 'Тело запроса должно быть корректным JSON');
   }
 }
 

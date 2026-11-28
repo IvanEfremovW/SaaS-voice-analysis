@@ -23,17 +23,17 @@ export class StatusService {
   }
 
   async update(id: string, input: UpdateStatusInput): Promise<Status> {
-    if (typeof input !== 'object' || input === null) throw new StatusError(400, 'Body must be a JSON object');
+    if (typeof input !== 'object' || input === null) throw new StatusError(400, 'Тело запроса должно быть JSON-объектом');
     const value = checkValue(input.value);
 
     let error: string | null = null;
     if (value === 'FAILED') {
       if (typeof input.error !== 'string' || !input.error.trim()) {
-        throw new StatusError(400, '"error" must describe why processing FAILED');
+        throw new StatusError(400, 'Поле "error" должно описывать, почему обработка завершилась FAILED');
       }
       error = input.error.trim();
     } else if (input.error !== undefined) {
-      throw new StatusError(400, '"error" is only allowed with FAILED');
+      throw new StatusError(400, 'Поле "error" допустимо только со статусом FAILED');
     }
 
     return (await this.#statuses.update(id, value, error)) ?? notFound(id);
@@ -46,13 +46,13 @@ export class StatusService {
 
 function checkValue(value: unknown): CallStatus {
   if (!CALL_STATUSES.includes(value as CallStatus)) {
-    throw new StatusError(400, `"value" must be one of ${CALL_STATUSES.join(', ')}`);
+    throw new StatusError(400, `Поле "value" должно быть одним из: ${CALL_STATUSES.join(', ')}`);
   }
   return value as CallStatus;
 }
 
 function notFound(id: string): never {
-  throw new StatusError(404, `Status ${id} not found`);
+  throw new StatusError(404, `Статус ${id} не найден`);
 }
 
 export const statusService = new StatusService(new StatusRepository(database));

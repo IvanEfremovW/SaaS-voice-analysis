@@ -18,32 +18,32 @@ export class TranscriptionService {
 
   /** Links an uploaded "transcription" file to a call; a call has at most one transcription. */
   async create(input: CreateTranscriptionInput): Promise<Transcription> {
-    if (typeof input !== 'object' || input === null) throw new TranscriptionError(400, 'Body must be a JSON object');
+    if (typeof input !== 'object' || input === null) throw new TranscriptionError(400, 'Тело запроса должно быть JSON-объектом');
     const { callId, fileId } = input;
-    if (typeof callId !== 'string' || !callId) throw new TranscriptionError(400, '"callId" must be a non-empty string');
-    if (typeof fileId !== 'string' || !fileId) throw new TranscriptionError(400, '"fileId" must be a non-empty string');
+    if (typeof callId !== 'string' || !callId) throw new TranscriptionError(400, 'Поле "callId" должно быть непустой строкой');
+    if (typeof fileId !== 'string' || !fileId) throw new TranscriptionError(400, 'Поле "fileId" должно быть непустой строкой');
 
     const file = await this.#files.get(fileId).catch((err) => {
-      throw err instanceof FileError && err.status === 404 ? new TranscriptionError(400, `File ${fileId} does not exist`) : err;
+      throw err instanceof FileError && err.status === 404 ? new TranscriptionError(400, `Файла ${fileId} нет`) : err;
     });
     if (file.type !== 'transcription') {
-      throw new TranscriptionError(400, `File ${fileId} is a ${file.type} file, not a transcription`);
+      throw new TranscriptionError(400, `Файл ${fileId} имеет тип ${file.type}, а не transcription`);
     }
 
     const ofCall = await this.#transcriptions.findByCallId(callId);
-    if (ofCall) throw new TranscriptionError(409, `Call ${callId} already has transcription ${ofCall.id}`);
+    if (ofCall) throw new TranscriptionError(409, `У звонка ${callId} уже есть транскрибация ${ofCall.id}`);
     const ofFile = await this.#transcriptions.findByFileId(fileId);
-    if (ofFile) throw new TranscriptionError(409, `File ${fileId} already belongs to transcription ${ofFile.id}`);
+    if (ofFile) throw new TranscriptionError(409, `Файл ${fileId} уже принадлежит транскрибации ${ofFile.id}`);
 
     return this.#transcriptions.create({ callId, fileId });
   }
 
   async get(id: string): Promise<Transcription> {
-    return (await this.#transcriptions.findById(id)) ?? notFound(`Transcription ${id}`);
+    return (await this.#transcriptions.findById(id)) ?? notFound(`Транскрибация ${id} не найдена`);
   }
 
   async getByCallId(callId: string): Promise<Transcription> {
-    return (await this.#transcriptions.findByCallId(callId)) ?? notFound(`Transcription of call ${callId}`);
+    return (await this.#transcriptions.findByCallId(callId)) ?? notFound(`Транскрибация звонка ${callId} не найдена`);
   }
 
   /** All transcriptions, or only the one of the given call (an empty list if it has none). */
@@ -61,15 +61,15 @@ export class TranscriptionService {
   /** Deletes the transcription and its file, which nothing else uses. */
   async delete(id: string): Promise<void> {
     const transcription = await this.get(id);
-    if (!(await this.#transcriptions.delete(id))) notFound(`Transcription ${id}`);
+    if (!(await this.#transcriptions.delete(id))) notFound(`Транскрибация ${id} не найдена`);
     await this.#files.delete(transcription.fileId).catch((err) => {
-      console.error(`File ${transcription.fileId} of deleted transcription ${id} was not removed:`, err);
+      console.error(`Файл ${transcription.fileId} удалённой транскрибации ${id} не удалён:`, err);
     });
   }
 }
 
-function notFound(what: string): never {
-  throw new TranscriptionError(404, `${what} not found`);
+function notFound(message: string): never {
+  throw new TranscriptionError(404, message);
 }
 
 export const transcriptionService = new TranscriptionService(new TranscriptionRepository(database), fileService);

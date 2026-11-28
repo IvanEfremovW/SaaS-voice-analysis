@@ -36,7 +36,7 @@ export class DataProvider {
     });
     if (!res.ok) {
       const error = (await res.json().catch(() => ({}))).error;
-      throw new HttpError(res.status < 500 ? res.status : 502, error ?? `data_provider answered ${res.status}`);
+      throw new HttpError(res.status < 500 ? res.status : 502, error ?? `data_provider ответил ${res.status}`);
     }
     return res;
   }

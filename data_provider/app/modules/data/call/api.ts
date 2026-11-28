@@ -117,7 +117,7 @@ export async function handleCallRequest(req: IncomingMessage, res: ServerRespons
       const known = KNOWN_ERRORS.some((E) => err instanceof E);
       const status = known ? (err as CallError).status : 500;
       if (!known) console.error(err);
-      sendJson(res, status, { error: known ? (err as Error).message : 'Internal server error' });
+      sendJson(res, status, { error: known ? (err as Error).message : 'Внутренняя ошибка сервера' });
     }
     return true;
   }
@@ -130,7 +130,7 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > config.maxFileSizeBytes) throw new FileError(413, `The file is larger than ${config.maxFileSizeBytes} bytes`);
+    if (size > config.maxFileSizeBytes) throw new FileError(413, `Файл больше ${config.maxFileSizeBytes} байт`);
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks);
@@ -142,7 +142,7 @@ async function readJson(req: IncomingMessage) {
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
-    throw new CallError(400, 'Body must be valid JSON');
+    throw new CallError(400, 'Тело запроса должно быть корректным JSON');
   }
 }
 

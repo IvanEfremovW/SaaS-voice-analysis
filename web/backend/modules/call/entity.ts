@@ -23,12 +23,27 @@ export type FileInfo = {
   sizeBytes: number;
 };
 
+export type TaskStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+
+/** One run of a processing step of a call. */
+export type TaskInfo = {
+  status: TaskStatus;
+  /** Why it failed; set only when status is FAILED. */
+  error: string | null;
+  /** ISO-8601 */
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
 /** One call with everything its page shows. */
 export type CallDetails = Call & {
   /** Its content is at GET /api/calls/:id/recording */
   recording: FileInfo;
   /** Its content is at GET /api/calls/:id/transcription; null if the call has none. */
   transcription: { createdAt: string; file: FileInfo } | null;
+  /** The latest run of the transcription; null if there was none. */
+  transcriptionTask: TaskInfo | null;
 };
 
 /** The columns the list can be sorted by. */

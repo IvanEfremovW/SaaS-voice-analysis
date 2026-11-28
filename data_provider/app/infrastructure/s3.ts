@@ -36,7 +36,7 @@ export class S3Storage {
 
   async download(uri: string): Promise<Buffer> {
     const res = await this.#client.send(new GetObjectCommand({ Bucket: this.#bucket, Key: this.#key(uri) }));
-    if (!res.Body) throw new Error(`Empty response for ${uri}`);
+    if (!res.Body) throw new Error(`Хранилище вернуло пустой ответ для ${uri}`);
     return Buffer.from(await res.Body.transformToByteArray());
   }
 
@@ -57,7 +57,7 @@ export class S3Storage {
   #key(uri: string): string {
     const url = new URL(uri);
     if (url.protocol !== 's3:' || url.host !== this.#bucket) {
-      throw new Error(`"${uri}" is not a file of bucket "${this.#bucket}"`);
+      throw new Error(`"${uri}" — не файл бакета "${this.#bucket}"`);
     }
     return decodeURIComponent(url.pathname.slice(1));
   }

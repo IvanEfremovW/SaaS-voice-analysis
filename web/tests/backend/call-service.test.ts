@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DataProvider } from '#backend/infrastructure/data-provider.ts';
 import { HttpError } from '#backend/infrastructure/http.ts';
+import { TranscriptionApi } from '#backend/infrastructure/transcription.ts';
 import { CallClient } from '#backend/modules/call/client.ts';
-import type { CallStatus } from '#backend/modules/call/entity.ts';
 import { CallService } from '#backend/modules/call/service.ts';
-import type { ProviderCall, ProviderCallFilter, ProviderFile, ProviderTranscription } from '#backend/modules/call/types.ts';
+import type { ProviderCall, ProviderCallFilter, ProviderFile, ProviderTask, ProviderTranscription } from '#backend/modules/call/types.ts';
 import { UserClient } from '#backend/modules/user/client.ts';
 import { UserService } from '#backend/modules/user/service.ts';
 import type { ProviderUser } from '#backend/modules/user/types.ts';
@@ -52,11 +52,32 @@ class FakeCallClient extends CallClient {
   override async findTranscription(): Promise<ProviderTranscription | null> {
     return this.transcription;
   }
-  override async deleteTranscription(id: string): Promise<void> {
-    this.log.push(`delete transcription ${id}`);
+  override async lastTask(): Promise<ProviderTask | null> {
+    return this.task;
   }
-  override async setStatus(callId: string, value: CallStatus): Promise<void> {
-    this.log.push(`status of ${callId}: ${value}`);
+  task: ProviderTask | null = null;
+}
+
+const task: ProviderTask = {
+  id: 'task0',
+  callId: 'c1',
+  type: 'TRANSCRIPTION',
+  status: 'FAILED',
+  error: 'Whisper crashed',
+  createdAt: '2026-11-04T00:00:00.000Z',
+  startedAt: '2026-11-04T00:00:01.000Z',
+  finishedAt: '2026-11-04T00:00:05.000Z',
+};
+
+class FakeTranscriptionApi extends TranscriptionApi {
+  requested: string[] = [];
+  failure: HttpError | null = null;
+  constructor() {
+    super('http://transcription');
+  }
+  override async request(callId: string): Promise<void> {
+    if (this.failure) throw this.failure;
+    this.requested.push(callId);
   }
 }
 
@@ -78,8 +99,9 @@ class FakeUserClient extends UserClient {
 
 function setup() {
   const calls = new FakeCallClient();
-  const service = new CallService(calls, new UserService(new FakeUserClient(), 'anna@example.com'));
-  return { calls, service };
+  const transcription = new FakeTranscriptionApi();
+  const service = new CallService(calls, new UserService(new FakeUserClient(), 'anna@example.com'), transcription);
+  return { calls, transcription, service };
 }
 
 describe('CallService.list', () => {
@@ -133,30 +155,40 @@ describe('CallService.list', () => {
 });
 
 describe('CallService.get', () => {
-  it('gives the call with its recording and transcription', async () => {
+  it('gives the call with its recording, transcription and latest transcription run', async () => {
     const { calls, service } = setup();
     const call = await service.get('c1');
     assert.equal(call.userName, 'Анна');
     assert.deepEqual(call.recording, { name: 'f1.wav', sizeBytes: 100 });
     assert.deepEqual(call.transcription, { createdAt: '2026-11-04T00:00:00.000Z', file: { name: 'f2.wav', sizeBytes: 100 } });
+    assert.equal(call.transcriptionTask, null);
 
     calls.transcription = null;
-    assert.equal((await service.get('c1')).transcription, null);
+    calls.task = task;
+    const next = await service.get('c1');
+    assert.equal(next.transcription, null);
+    assert.deepEqual(next.transcriptionTask, {
+      status: 'FAILED',
+      error: 'Whisper crashed',
+      createdAt: task.createdAt,
+      startedAt: task.startedAt,
+      finishedAt: task.finishedAt,
+    });
   });
 });
 
 describe('CallService.requestTranscription', () => {
-  it('deletes the old transcription and sets the call back to UPLOADED', async () => {
-    const { calls, service } = setup();
+  it('only asks the transcription module, which creates the task itself', async () => {
+    const { calls, transcription, service } = setup();
     await service.requestTranscription('c1');
-    assert.deepEqual(calls.log, ['delete transcription t1', 'status of c1: UPLOADED']);
+    assert.deepEqual(transcription.requested, ['c1']);
+    assert.deepEqual(calls.log, []);
   });
 
-  it('refuses while a worker is busy with the call', async () => {
-    const { calls, service } = setup();
-    calls.calls[0] = providerCall({ status: { value: 'TRANSCRIBING', error: null } });
+  it('passes on why the transcription module refused', async () => {
+    const { transcription, service } = setup();
+    transcription.failure = new HttpError(409, 'Call c1 already has an unfinished task t0');
     await assert.rejects(service.requestTranscription('c1'), (err: HttpError) => err.status === 409);
-    assert.deepEqual(calls.log, []);
   });
 
   it('refuses to download a transcription the call does not have', async () => {
