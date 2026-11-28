@@ -43,7 +43,7 @@ class FakeStatuses extends StatusService {
   }
   override async update(id: string, input: UpdateStatusInput): Promise<Status> {
     log.push(`status ${id} -> ${input.value}`);
-    return { id, value: input.value, error: null, createdAt: NOW, updatedAt: NOW };
+    return { id, value: input.value, reviewerId: input.reviewerId ?? null, reviewedAt: null, createdAt: NOW, updatedAt: NOW };
   }
 }
 
@@ -68,8 +68,8 @@ class FakeCalls extends CallRepository {
   }
   override async create(metadata: CallMetadata, fileId: string): Promise<Call> {
     if (this.failCreate) throw this.failCreate;
-    const status: Status = { id: 's1', value: 'UPLOADED', error: null, createdAt: NOW, updatedAt: NOW };
-    const call: Call = { id: 'c1', ...metadata, fileId, status, createdAt: NOW, updatedAt: NOW };
+    const status: Status = { id: 's1', value: 'UNREVIEWED', reviewerId: null, reviewedAt: null, createdAt: NOW, updatedAt: NOW };
+    const call: Call = { id: 'c1', ...metadata, fileId, status, rating: null, createdAt: NOW, updatedAt: NOW };
     this.calls.set(call.id, call);
     log.push(`create call with ${fileId}`);
     return call;
@@ -116,7 +116,7 @@ describe('CallService', () => {
     const call = await service.create(input);
     assert.equal(call.fileId, 'file1');
     assert.equal(call.clientPhone, '+7 900 123-45-67');
-    assert.equal(call.status.value, 'UPLOADED');
+    assert.equal(call.status.value, 'UNREVIEWED');
     assert.deepEqual(log, ['upload file1 call.wav', 'create call with file1']);
   });
 
@@ -143,7 +143,7 @@ describe('CallService', () => {
     assert.deepEqual(log, ['upload file1 call.wav', 'delete file file1']);
   });
 
-  it('replaces the recording: new file, transcription removed, status reset, old file deleted', async () => {
+  it('replaces the recording: new file, transcription removed, old file deleted; the status stays', async () => {
     const { transcriptions, service } = setup();
     await service.create(input);
     transcriptions.transcriptions = [{ id: 't1', callId: 'c1', fileId: 'tf', createdAt: NOW, updatedAt: NOW }];
@@ -156,7 +156,6 @@ describe('CallService', () => {
       'upload file2 better.wav',
       'call points to file2',
       'delete transcription t1',
-      'status s1 -> UPLOADED',
       'delete file file1',
     ]);
   });
@@ -175,9 +174,10 @@ describe('CallService', () => {
   it('updates the status of the call', async () => {
     const { service } = setup();
     await service.create(input);
-    const status = await service.updateStatus('c1', { value: 'TRANSCRIBING' });
+    const status = await service.updateStatus('c1', { value: 'REVIEWED', reviewerId: 'admin1' });
     assert.equal(status.id, 's1');
-    assert.equal(status.value, 'TRANSCRIBING');
+    assert.equal(status.value, 'REVIEWED');
+    assert.equal(status.reviewerId, 'admin1');
   });
 
   it('validates list filters and answers 404 for an unknown call', async () => {

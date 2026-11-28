@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { DatabaseClient } from '#app/infrastructure/database.ts';
+import type { Analysis } from '#app/modules/data/analysis/entity.ts';
+import { AnalysisService } from '#app/modules/data/analysis/service.ts';
 import { CallError } from '#app/modules/data/call/entity.ts';
 import type { Call } from '#app/modules/data/call/entity.ts';
 import { CallService } from '#app/modules/data/call/service.ts';
@@ -59,9 +61,10 @@ class FakeCalls extends CallService {
     if (id !== 'c1') throw new CallError(404, `Call ${id} not found`);
     return { id } as Call;
   }
+  // Tasks must leave the review status alone.
   override async updateStatus(id: string, input: UpdateStatusInput): Promise<Status> {
-    this.statuses.push(`${id}: ${input.value}${input.error ? ` (${input.error})` : ''}`);
-    return { id: 's1', value: input.value, error: input.error ?? null, createdAt: NOW, updatedAt: NOW };
+    this.statuses.push(`${id}: ${input.value}`);
+    return {} as Status;
   }
 }
 
@@ -80,39 +83,65 @@ class FakeTranscriptions extends TranscriptionService {
   }
 }
 
+class FakeAnalyses extends AnalysisService {
+  analyses: Analysis[] = [];
+  deleted: string[] = [];
+  constructor() {
+    super({} as never, {} as never, {} as never);
+  }
+  override async list(callId?: string): Promise<Analysis[]> {
+    return this.analyses.filter((a) => a.callId === callId);
+  }
+  override async delete(id: string): Promise<void> {
+    this.deleted.push(id);
+    this.analyses = this.analyses.filter((a) => a.id !== id);
+  }
+}
+
 function setup() {
   const tasks = new FakeTasks();
   const calls = new FakeCalls();
   const transcriptions = new FakeTranscriptions();
-  const service = new TaskService(tasks, calls, transcriptions);
+  const analyses = new FakeAnalyses();
+  const service = new TaskService(tasks, calls, transcriptions, analyses);
   const addTranscription = () =>
     transcriptions.transcriptions.push({ id: 'tr1', callId: 'c1', fileId: 'f1', createdAt: NOW, updatedAt: NOW });
-  return { tasks, calls, transcriptions, service, addTranscription };
+  const addAnalysis = () =>
+    analyses.analyses.push({
+      id: 'a1', callId: 'c1', transcriptionId: 'tr1', promptId: 'p1', scores: [{ category: 'Вежливость', score: 8 }],
+      rating: 0.8, summary: 'Вежливый разговор', createdAt: NOW, updatedAt: NOW,
+    });
+  return { tasks, calls, transcriptions, analyses, service, addTranscription, addAnalysis };
 }
 
 const isTaskError = (status: number) => (err: unknown) => err instanceof TaskError && err.status === status;
 
 describe('TaskService.create', () => {
-  it('a transcription replaces the old one: deletes it and sets the call back to UPLOADED', async () => {
-    const { calls, transcriptions, service, addTranscription } = setup();
+  it('a transcription replaces the old one (the database deletes its analysis with it)', async () => {
+    const { calls, transcriptions, analyses, service, addTranscription, addAnalysis } = setup();
     addTranscription();
+    addAnalysis();
 
-    const task = await service.create({ callId: 'c1', type: 'TRANSCRIPTION', metadata: { variantId: 'vad_5s' } });
+    const task = await service.create({ callId: 'c1', type: 'TRANSCRIPTION', metadata: { variant_id: 'vad_5s' } });
 
     assert.equal(task.status, 'QUEUED');
-    assert.deepEqual(task.metadata, { variantId: 'vad_5s' });
+    assert.deepEqual(task.metadata, { variant_id: 'vad_5s' });
     assert.deepEqual(transcriptions.deleted, ['tr1']);
-    assert.deepEqual(calls.statuses, ['c1: UPLOADED']);
+    assert.deepEqual(analyses.deleted, []);
+    assert.deepEqual(calls.statuses, []);
   });
 
-  it('an analysis needs a transcription and sets the call back to TRANSCRIBED', async () => {
-    const { calls, service, addTranscription } = setup();
+  it('an analysis needs a transcription and replaces the old analysis', async () => {
+    const { calls, transcriptions, analyses, service, addTranscription, addAnalysis } = setup();
     await assert.rejects(service.create({ callId: 'c1', type: 'ANALYSIS' }), isTaskError(409));
 
     addTranscription();
-    const task = await service.create({ callId: 'c1', type: 'ANALYSIS' });
-    assert.deepEqual(task.metadata, {});
-    assert.deepEqual(calls.statuses, ['c1: TRANSCRIBED']);
+    addAnalysis();
+    const task = await service.create({ callId: 'c1', type: 'ANALYSIS', metadata: { promptId: 'p1' } });
+    assert.deepEqual(task.metadata, { promptId: 'p1' });
+    assert.deepEqual(analyses.deleted, ['a1']);
+    assert.deepEqual(transcriptions.deleted, []);
+    assert.deepEqual(calls.statuses, []);
   });
 
   it('refuses a second unfinished task for the same call', async () => {
@@ -138,7 +167,7 @@ describe('TaskService.create', () => {
 });
 
 describe('TaskService.update', () => {
-  it('moves a transcription through RUNNING and SUCCEEDED, and the call with it', async () => {
+  it('moves a transcription through RUNNING and SUCCEEDED, once its transcription is saved', async () => {
     const { calls, service, addTranscription } = setup();
     const { id } = await service.create({ callId: 'c1', type: 'TRANSCRIPTION' });
 
@@ -150,26 +179,27 @@ describe('TaskService.update', () => {
     addTranscription();
     const done = await service.update(id, { status: 'SUCCEEDED' });
     assert.ok(done.finishedAt);
-
-    assert.deepEqual(calls.statuses, ['c1: UPLOADED', 'c1: TRANSCRIBING', 'c1: TRANSCRIBED']);
+    assert.deepEqual(calls.statuses, []);
   });
 
-  it('a failure keeps its reason, on the task and on the call', async () => {
+  it('an analysis succeeds only once its analysis is saved', async () => {
+    const { service, addTranscription, addAnalysis } = setup();
+    addTranscription();
+    const { id } = await service.create({ callId: 'c1', type: 'ANALYSIS' });
+    await service.update(id, { status: 'RUNNING' });
+
+    await assert.rejects(service.update(id, { status: 'SUCCEEDED' }), isTaskError(409), 'no analysis saved yet');
+    addAnalysis();
+    assert.equal((await service.update(id, { status: 'SUCCEEDED' })).status, 'SUCCEEDED');
+  });
+
+  it('a failure keeps its reason on the task', async () => {
     const { calls, service } = setup();
     const { id } = await service.create({ callId: 'c1', type: 'TRANSCRIPTION' });
 
     const failed = await service.update(id, { status: 'FAILED', error: ' Whisper crashed ' });
     assert.equal(failed.error, 'Whisper crashed');
-    assert.equal(calls.statuses.at(-1), 'c1: FAILED (Whisper crashed)');
-  });
-
-  it('moves an analysis to ANALYZING and ANALYZED', async () => {
-    const { calls, service, addTranscription } = setup();
-    addTranscription();
-    const { id } = await service.create({ callId: 'c1', type: 'ANALYSIS' });
-    await service.update(id, { status: 'RUNNING' });
-    await service.update(id, { status: 'SUCCEEDED' });
-    assert.deepEqual(calls.statuses, ['c1: TRANSCRIBED', 'c1: ANALYZING', 'c1: ANALYZED']);
+    assert.deepEqual(calls.statuses, []);
   });
 
   it('allows RUNNING again (a redelivered run), but nothing after the end', async () => {

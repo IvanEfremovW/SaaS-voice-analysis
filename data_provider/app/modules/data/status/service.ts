@@ -2,6 +2,7 @@ import { database } from '#app/infrastructure/database.ts';
 import { CALL_STATUSES, StatusError } from './entity.ts';
 import type { CallStatus, Status, UpdateStatusInput } from './entity.ts';
 import { StatusRepository } from './repository.ts';
+import type { StatusChange } from './types.ts';
 
 export class StatusService {
   #statuses: StatusRepository;
@@ -10,8 +11,10 @@ export class StatusService {
     this.#statuses = statuses;
   }
 
-  async create(value: CallStatus = 'UPLOADED'): Promise<Status> {
-    return this.#statuses.create(checkValue(value));
+  /** UNREVIEWED unless the input says otherwise. */
+  async create(input: Partial<UpdateStatusInput> = {}): Promise<Status> {
+    if (typeof input !== 'object' || input === null) throw new StatusError(400, 'Тело запроса должно быть JSON-объектом');
+    return this.#statuses.create(toChange({ value: 'UNREVIEWED', ...input }));
   }
 
   async get(id: string): Promise<Status> {
@@ -22,26 +25,27 @@ export class StatusService {
     return this.#statuses.list(value === undefined ? undefined : checkValue(value));
   }
 
+  /** Marking REVIEWED records who did it and when; UNREVIEWED clears both. */
   async update(id: string, input: UpdateStatusInput): Promise<Status> {
-    if (typeof input !== 'object' || input === null) throw new StatusError(400, 'Тело запроса должно быть JSON-объектом');
-    const value = checkValue(input.value);
-
-    let error: string | null = null;
-    if (value === 'FAILED') {
-      if (typeof input.error !== 'string' || !input.error.trim()) {
-        throw new StatusError(400, 'Поле "error" должно описывать, почему обработка завершилась FAILED');
-      }
-      error = input.error.trim();
-    } else if (input.error !== undefined) {
-      throw new StatusError(400, 'Поле "error" допустимо только со статусом FAILED');
-    }
-
-    return (await this.#statuses.update(id, value, error)) ?? notFound(id);
+    return (await this.#statuses.update(id, toChange(input))) ?? notFound(id);
   }
 
   async delete(id: string): Promise<void> {
     if (!(await this.#statuses.delete(id))) notFound(id);
   }
+}
+
+function toChange(input: UpdateStatusInput): StatusChange {
+  if (typeof input !== 'object' || input === null) throw new StatusError(400, 'Тело запроса должно быть JSON-объектом');
+  const value = checkValue(input.value);
+  if (value === 'UNREVIEWED') {
+    if (input.reviewerId !== undefined) throw new StatusError(400, 'Поле "reviewerId" допустимо только со статусом REVIEWED');
+    return { value, reviewerId: null, reviewedAt: null };
+  }
+  if (typeof input.reviewerId !== 'string' || !input.reviewerId) {
+    throw new StatusError(400, 'Поле "reviewerId" должно указывать пользователя, проверившего звонок');
+  }
+  return { value, reviewerId: input.reviewerId, reviewedAt: new Date() };
 }
 
 function checkValue(value: unknown): CallStatus {

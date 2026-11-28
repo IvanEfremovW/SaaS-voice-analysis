@@ -9,8 +9,9 @@ import { statusService } from '#app/modules/data/status/service.ts';
 
 const status: Status = {
   id: 's1',
-  value: 'UPLOADED',
-  error: null,
+  value: 'UNREVIEWED',
+  reviewerId: null,
+  reviewedAt: null,
   createdAt: '2026-11-01T10:00:00.000Z',
   updatedAt: '2026-11-01T10:00:00.000Z',
 };
@@ -37,25 +38,27 @@ describe('status routes', () => {
 
     assert.equal(res.status, 201);
     assert.deepEqual((await res.json()).status, status);
-    assert.deepEqual(create.mock.calls[0]?.arguments, [undefined]);
+    assert.deepEqual(create.mock.calls[0]?.arguments, [{}]);
   });
 
   it('PATCH /statuses/:id passes the id and the new value', async () => {
-    const update = mock.method(statusService, 'update', async () => ({ ...status, value: 'FAILED', error: 'x' }));
+    const reviewed: Status = { ...status, value: 'REVIEWED', reviewerId: 'admin1', reviewedAt: '2026-11-01T10:05:00.000Z' };
+    const update = mock.method(statusService, 'update', async () => reviewed);
     const res = await fetch(`${base}/statuses/s1`, {
       method: 'PATCH',
-      body: JSON.stringify({ value: 'FAILED', error: 'x' }),
+      body: JSON.stringify({ value: 'REVIEWED', reviewerId: 'admin1' }),
     });
 
     assert.equal(res.status, 200);
-    assert.deepEqual(update.mock.calls[0]?.arguments, ['s1', { value: 'FAILED', error: 'x' }]);
+    assert.deepEqual((await res.json()).status, reviewed);
+    assert.deepEqual(update.mock.calls[0]?.arguments, ['s1', { value: 'REVIEWED', reviewerId: 'admin1' }]);
   });
 
   it('GET /statuses passes the value filter', async () => {
     const list = mock.method(statusService, 'list', async () => [status]);
-    const res = await fetch(`${base}/statuses?value=FAILED`);
+    const res = await fetch(`${base}/statuses?value=REVIEWED`);
     assert.deepEqual((await res.json()).statuses, [status]);
-    assert.deepEqual(list.mock.calls[0]?.arguments, ['FAILED']);
+    assert.deepEqual(list.mock.calls[0]?.arguments, ['REVIEWED']);
   });
 
   it('answers with the status of a StatusError', async () => {

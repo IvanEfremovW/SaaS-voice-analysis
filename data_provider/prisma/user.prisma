@@ -11,6 +11,8 @@ model User {
   /// scrypt hash of the password (app/modules/data/user/password.ts), never the password itself
   password_hash String
   calls         Call[]
+  // Relation-only field (no column): the call statuses this user marked REVIEWED.
+  reviews       Status[]
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 

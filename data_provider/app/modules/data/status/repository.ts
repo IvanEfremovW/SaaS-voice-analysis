@@ -2,6 +2,7 @@ import type { DatabaseClient } from '#app/infrastructure/database.ts';
 import type { Status as StatusRow } from '#app/generated/prisma/client.ts';
 import { StatusError } from './entity.ts';
 import type { CallStatus, Status } from './entity.ts';
+import type { StatusChange } from './types.ts';
 
 export class StatusRepository {
   #db: DatabaseClient;
@@ -10,8 +11,12 @@ export class StatusRepository {
     this.#db = db;
   }
 
-  async create(value: CallStatus): Promise<Status> {
-    return toStatus(await this.#db.status.create({ data: { value } }));
+  async create(change: StatusChange): Promise<Status> {
+    try {
+      return toStatus(await this.#db.status.create({ data: toColumns(change) }));
+    } catch (err) {
+      throw translate(err, change);
+    }
   }
 
   async findById(id: string): Promise<Status | null> {
@@ -25,12 +30,12 @@ export class StatusRepository {
   }
 
   /** Null if there is no such status. */
-  async update(id: string, value: CallStatus, error: string | null): Promise<Status | null> {
+  async update(id: string, change: StatusChange): Promise<Status | null> {
     try {
-      return toStatus(await this.#db.status.update({ where: { id }, data: { value, error } }));
+      return toStatus(await this.#db.status.update({ where: { id }, data: toColumns(change) }));
     } catch (err) {
       if (errorCode(err) === 'P2025') return null;
-      throw err;
+      throw translate(err, change);
     }
   }
 
@@ -47,11 +52,16 @@ export class StatusRepository {
   }
 }
 
+function toColumns({ value, reviewerId, reviewedAt }: StatusChange) {
+  return { value, reviewer_id: reviewerId, reviewed_at: reviewedAt };
+}
+
 function toStatus(row: StatusRow): Status {
   return {
     id: row.id,
     value: row.value,
-    error: row.error,
+    reviewerId: row.reviewer_id,
+    reviewedAt: row.reviewed_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
@@ -60,4 +70,9 @@ function toStatus(row: StatusRow): Status {
 // https://www.prisma.io/docs/orm/reference/error-reference
 function errorCode(err: unknown): string | undefined {
   return (err as { code?: string }).code;
+}
+
+/** On a write, the only foreign key is the reviewer. */
+function translate(err: unknown, { reviewerId }: StatusChange): unknown {
+  return errorCode(err) === 'P2003' ? new StatusError(400, `Пользователя ${reviewerId} нет`) : err;
 }

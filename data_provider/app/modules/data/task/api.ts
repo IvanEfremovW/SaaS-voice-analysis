@@ -5,15 +5,14 @@
 //
 // type: TRANSCRIPTION or ANALYSIS. status: QUEUED -> RUNNING -> SUCCEEDED or FAILED ("error" required for FAILED).
 // A call has at most one unfinished (QUEUED or RUNNING) task; POST answers 409 while it has one.
-// POST of a TRANSCRIPTION deletes the call's old transcription and sets the call to UPLOADED;
-// an ANALYSIS needs a transcription and sets the call to TRANSCRIBED.
-// The call's status follows its task: RUNNING, SUCCEEDED and FAILED of a TRANSCRIPTION move the call to
-// TRANSCRIBING, TRANSCRIBED and FAILED; of an ANALYSIS to ANALYZING, ANALYZED and FAILED.
-// A TRANSCRIPTION can succeed only once its transcription is saved (POST /transcriptions).
+// POST of a TRANSCRIPTION deletes the call's old transcription, and with it the analysis made from it;
+// an ANALYSIS needs a transcription and deletes the call's old analysis.
+// A task can succeed only once its result is saved: POST /transcriptions or POST /analyses.
+// Tasks don't change the call's status: that is only whether an admin has reviewed the call.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { AnalysisError } from '#app/modules/data/analysis/entity.ts';
 import { CallError } from '#app/modules/data/call/entity.ts';
-import { StatusError } from '#app/modules/data/status/entity.ts';
 import { TranscriptionError } from '#app/modules/data/transcription/entity.ts';
 import { TaskError } from './entity.ts';
 import type { TaskFilter } from './entity.ts';
@@ -56,7 +55,7 @@ const routes: Route[] = [
 ];
 
 // The task service also passes on errors of the modules it uses.
-const KNOWN_ERRORS = [TaskError, CallError, StatusError, TranscriptionError];
+const KNOWN_ERRORS = [TaskError, CallError, TranscriptionError, AnalysisError];
 
 /** Answers the request and returns true if it is a task route, otherwise returns false. */
 export async function handleTaskRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {

@@ -1,11 +1,14 @@
 // POST   /calls?userId=&clientPhone=&direction=&startedAt=&durationSec=&name=   body: the recording -> 201 { call }
-// GET    /calls?userId=&status=&from=&to=                    -> { calls }  (newest first)
+// GET    /calls?userId=&status=&from=&to=                    -> { calls }  (newest first; each with its rating)
 // GET    /calls/:id                                          -> { call }
 // PATCH  /calls/:id   { userId?, clientPhone?, direction?, startedAt?, durationSec? } -> { call }
 // GET    /calls/:id/recording                                -> the recording
-// PUT    /calls/:id/recording?name=   body: the new recording -> { call }  (transcription removed, status UPLOADED)
-// PATCH  /calls/:id/status   { value, error? }               -> { status }
-// DELETE /calls/:id                                          -> 204 (with its transcription, status and recording)
+// PUT    /calls/:id/recording?name=   body: the new recording -> { call }  (transcription and analysis removed)
+// PATCH  /calls/:id/status   { value, reviewerId? }          -> { status }
+// DELETE /calls/:id                                          -> 204 (with everything that belongs to it)
+//
+// status: UNREVIEWED (a new call) or REVIEWED, with reviewerId of the admin who checked it.
+// rating: the analysis's share of the possible score, from 0 to 1; null while the call has no analysis.
 //
 // Query values must be URL-encoded, e.g. "+7..." as "%2B7...", or "+" turns into a space.
 

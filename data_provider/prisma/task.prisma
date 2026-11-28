@@ -10,8 +10,8 @@ enum TaskStatus {
   FAILED
 }
 
-/// One run of a processing step of a call. The call's status tells which stage the call is at;
-/// its tasks keep the history: when each run was asked for, with which settings, and how it ended.
+/// One run of a processing step of a call. A call's tasks are the history of its processing:
+/// when each run was asked for, with which settings, and how it ended.
 model Task {
   id          String     @id @default(uuid())
   call_id     String

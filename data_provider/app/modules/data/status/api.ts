@@ -1,8 +1,11 @@
-// POST   /statuses       { value? }          -> 201 { status }   (UPLOADED if no value)
-// GET    /statuses?value=<value>            -> { statuses }     (latest change first)
-// GET    /statuses/:id                      -> { status }
-// PATCH  /statuses/:id   { value, error? }  -> { status }       (error required for FAILED)
-// DELETE /statuses/:id                      -> 204 (409 if it belongs to a call)
+// POST   /statuses       { value?, reviewerId? }  -> 201 { status }   (UNREVIEWED if no value)
+// GET    /statuses?value=<value>                  -> { statuses }     (latest change first)
+// GET    /statuses/:id                            -> { status }
+// PATCH  /statuses/:id   { value, reviewerId? }   -> { status }       (reviewerId required for REVIEWED)
+// DELETE /statuses/:id                            -> 204 (409 if it belongs to a call)
+//
+// value: UNREVIEWED or REVIEWED. Marking REVIEWED records the reviewer and the time; UNREVIEWED clears both.
+// This service doesn't know who is logged in: the caller (the web backend) lets only admins review calls.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { StatusError } from './entity.ts';
@@ -20,8 +23,7 @@ const routes: Route[] = [
     method: 'POST',
     pattern: /^\/statuses$/,
     handler: async (req, res) => {
-      const body = (await readJson(req)) ?? {};
-      sendJson(res, 201, { status: await statusService.create(body.value) });
+      sendJson(res, 201, { status: await statusService.create((await readJson(req)) ?? {}) });
     },
   },
   {
