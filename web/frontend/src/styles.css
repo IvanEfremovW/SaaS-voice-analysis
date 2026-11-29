@@ -266,6 +266,11 @@ h2.spaced {
 }
 
 /* The checkbox column of the calls list, and the bar that changes the chosen calls */
+/* "← Назад · Страница 2 из 7 · всего 312 · Вперёд →" under a list */
+.pager {
+  margin-top: 12px;
+}
+
 /* A page title with an action at the right */
 .title-row {
   display: flex;

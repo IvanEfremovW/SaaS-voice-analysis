@@ -126,4 +126,10 @@ export type CallQuery = {
   sort?: CallSort;
   /** desc if not given */
   order?: 'asc' | 'desc';
+  /** The page: 0 and 50 if not given (data_provider's paging) */
+  offset?: string;
+  limit?: string;
 };
+
+/** One page of the list, and how many calls match in all. */
+export type CallList = { calls: Call[]; total: number };

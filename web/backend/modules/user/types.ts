@@ -7,4 +7,6 @@ export type ProviderUser = {
   name: string;
   email: string;
   role: UserRole;
+  /** In lists: how many calls the user had */
+  callCount?: number;
 };

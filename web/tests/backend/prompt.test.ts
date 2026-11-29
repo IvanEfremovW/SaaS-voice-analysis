@@ -30,8 +30,8 @@ class FakePromptClient extends PromptClient {
   constructor() {
     super(new DataProvider('http://data-provider'));
   }
-  override async list(): Promise<ProviderPrompt[]> {
-    return [{ ...prompt, createdAt: 'x', extra: 'not for the browser' } as ProviderPrompt];
+  override async list(): Promise<{ prompts: ProviderPrompt[]; total: number }> {
+    return { prompts: [{ ...prompt, createdAt: 'x', extra: 'not for the browser' } as ProviderPrompt], total: 1 };
   }
   override async create(input: PromptInput): Promise<ProviderPrompt> {
     this.sent.push(input);
@@ -49,8 +49,8 @@ class FakePromptClient extends PromptClient {
 
 describe('PromptService', () => {
   it('gives the system admin the prompts with only the fields the pages need', async () => {
-    const prompts = await new PromptService(new FakePromptClient()).list(anna);
-    assert.deepEqual(prompts, [prompt]);
+    const page = await new PromptService(new FakePromptClient()).list(anna, { offset: '0', limit: '50' });
+    assert.deepEqual(page, { prompts: [prompt], total: 1 });
   });
 
   it('sends on only the known fields', async () => {

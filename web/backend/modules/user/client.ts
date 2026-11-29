@@ -10,8 +10,9 @@ export class UserClient {
     this.#dataProvider = dataProvider;
   }
 
-  async list(): Promise<ProviderUser[]> {
-    return (await this.#dataProvider.get<{ users: ProviderUser[] }>('/users')).users;
+  /** All users, or one page of them, with the number of all users. */
+  async list(page?: { offset?: string; limit?: string }): Promise<{ users: ProviderUser[]; total: number }> {
+    return this.#dataProvider.get<{ users: ProviderUser[]; total: number }>('/users', page);
   }
 
   async get(id: string): Promise<ProviderUser> {

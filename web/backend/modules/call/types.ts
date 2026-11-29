@@ -22,8 +22,13 @@ export type ProviderCallFilter = {
   userId?: string | undefined;
   reviewerId?: string | undefined;
   status?: CallStatus | undefined;
+  direction?: string | undefined;
   from?: string | undefined;
   to?: string | undefined;
+  sort?: string | undefined;
+  order?: string | undefined;
+  offset?: string | undefined;
+  limit?: string | undefined;
 };
 
 export type ProviderFile = {

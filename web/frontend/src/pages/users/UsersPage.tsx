@@ -1,4 +1,5 @@
 import { Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
+import { Pager } from '#frontend/components/Pager.tsx';
 import { useCurrentUser } from '#frontend/currentUser.ts';
 import { ROLE_LABELS } from '#frontend/format.ts';
 import type { UsersIntent, usersAction, usersLoader } from './route.ts';
@@ -6,7 +7,7 @@ import type { UsersIntent, usersAction, usersLoader } from './route.ts';
 const PASSWORD_MIN = 8;
 
 export function UsersPage() {
-  const { users, calls } = useLoaderData<typeof usersLoader>();
+  const { users, total, page } = useLoaderData<typeof usersLoader>();
   const result = useActionData<typeof usersAction>();
   const me = useCurrentUser();
   const navigation = useNavigation();
@@ -33,7 +34,7 @@ export function UsersPage() {
         </thead>
         <tbody>
           {users.map((user) => {
-            const userCalls = calls.filter((call) => call.userId === user.id).length;
+            const userCalls = user.callCount;
             const password = outcome(['setPassword'], user.id);
             const removed = outcome(['delete'], user.id);
             return (
@@ -55,7 +56,14 @@ export function UsersPage() {
                     {/* The key empties the field once the password is saved. */}
                     <Form method="post" className="row" key={password?.done ? 'saved' : 'editing'}>
                       <input type="hidden" name="id" value={user.id} />
-                      <input name="password" type="password" autoComplete="new-password" minLength={PASSWORD_MIN} required placeholder="Новый пароль" />
+                      <input
+                        name="password"
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={PASSWORD_MIN}
+                        required
+                        placeholder="Новый пароль"
+                      />
                       <button type="submit" name="intent" value="setPassword" disabled={sending}>
                         Сохранить
                       </button>
@@ -89,6 +97,7 @@ export function UsersPage() {
           })}
         </tbody>
       </table>
+      <Pager page={page} total={total} />
 
       <h2 className="spaced">Новый пользователь</h2>
       {/* The key empties the fields once the user is created. */}

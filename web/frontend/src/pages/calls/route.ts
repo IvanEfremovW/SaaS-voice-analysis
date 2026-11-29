@@ -1,5 +1,6 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs, RouteObject } from 'react-router';
-import type { Call, CallSort, ReviewerAction, ReviewerResult } from '#backend/modules/call/entity.ts';
+import type { CallList, CallSort, ReviewerAction, ReviewerResult } from '#backend/modules/call/entity.ts';
+import { pageFromUrl, pageQuery } from '#frontend/components/Pager.tsx';
 import type { User } from '#backend/modules/user/entity.ts';
 import { HttpError, api } from '#frontend/api.ts';
 import { CallsPage } from './CallsPage.tsx';
@@ -11,15 +12,17 @@ const SORTS: CallSort[] = ['startedAt', 'userName', 'clientPhone', 'durationSec'
  * and the employees for the filter. Runs before the page is drawn, and again whenever the URL changes.
  */
 export async function callsLoader({ request }: LoaderFunctionArgs) {
-  const query = new URL(request.url).searchParams;
+  const url = new URL(request.url);
+  const query = url.searchParams;
+  const page = pageFromUrl(url);
   // An unknown sort (e.g. an old link sorted by direction) falls back to the newest first.
   const sort = SORTS.find((column) => column === query.get('sort')) ?? 'startedAt';
   const order = query.get('order') === 'asc' ? 'asc' : 'desc';
   const from = query.get('from');
   const to = query.get('to');
 
-  const [{ calls }, { users }] = await Promise.all([
-    api.get<{ calls: Call[] }>('/calls', {
+  const [{ calls, total }, { users }] = await Promise.all([
+    api.get<CallList>('/calls', {
       userId: query.get('userId') ?? undefined,
       direction: query.get('direction') ?? undefined,
       reviewerId: query.get('reviewerId') ?? undefined,
@@ -29,10 +32,11 @@ export async function callsLoader({ request }: LoaderFunctionArgs) {
       to: to ? startOfDay(to, 1) : undefined,
       sort,
       order,
+      ...pageQuery(page),
     }),
     api.get<{ users: User[] }>('/users'),
   ]);
-  return { calls, users, sort, order };
+  return { calls, total, page, users, sort, order };
 }
 
 /** The moment the day starts in the browser's time zone, `days` days after `date`. */

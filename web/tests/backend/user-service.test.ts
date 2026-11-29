@@ -18,9 +18,11 @@ class FakeUserClient extends UserClient {
   constructor() {
     super(new DataProvider('http://data-provider'));
   }
-  override async list(): Promise<ProviderUser[]> {
-    const secret = { passwordHash: 'x' };
-    return [anna, boris].map((user) => ({ ...user, ...secret }));
+  pages: unknown[] = [];
+  override async list(page?: { offset?: string; limit?: string }): Promise<{ users: ProviderUser[]; total: number }> {
+    this.pages.push(page);
+    const secret = { passwordHash: 'x', callCount: 3 };
+    return { users: [anna, boris].map((user) => ({ ...user, ...secret })), total: 61 };
   }
   override async create(input: CreateUserInput): Promise<ProviderUser> {
     this.created.push(input);
@@ -37,8 +39,17 @@ class FakeUserClient extends UserClient {
 const forbidden = (err: HttpError) => err.status === 403;
 
 describe('UserService', () => {
-  it('gives only the fields meant for the browser', async () => {
+  it('gives all users with only the fields meant for the browser', async () => {
     assert.deepEqual(await new UserService(new FakeUserClient()).list(), [anna, boris]);
+  });
+
+  it('gives the system admin one page of users with their numbers of calls, and nobody else', async () => {
+    const client = new FakeUserClient();
+    const service = new UserService(client);
+    const page = await service.page(root, { offset: '50', limit: '50' });
+    assert.deepEqual(page, { users: [{ ...anna, callCount: 3 }, { ...boris, callCount: 3 }], total: 61 });
+    assert.deepEqual(client.pages, [{ offset: '50', limit: '50' }]);
+    await assert.rejects(service.page(anna, { limit: '50' }), forbidden);
   });
 
   it('lets the system admin create users, sending on only the known fields', async () => {

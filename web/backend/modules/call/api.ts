@@ -1,4 +1,5 @@
-// GET   /api/calls?userId=&reviewerId=&direction=&status=&from=&to=&sort=&order=  -> { calls }
+// GET   /api/calls?userId=&reviewerId=&direction=&status=&from=&to=&sort=&order=&offset=&limit=  -> { calls, total }
+//       one page (0 and 50 if not given), sorted and paged by data_provider
 //       reviewerId: calls taken by this admin to review, or "none" for the ones nobody has taken
 //       sort: startedAt (default), userName, clientPhone, durationSec or rating (calls without one go last)
 // POST  /api/calls?userId=&clientPhone=&direction=&startedAt=&durationSec=&name=   body: the recording
@@ -45,7 +46,7 @@ const routes: Route[] = [
     handler: async (req, res, url) => {
       // An empty field ("?userId=", an unused filter of a form) counts as not given.
       const query = Object.fromEntries([...url.searchParams].filter(([, value]) => value)) as CallQuery;
-      sendJson(res, 200, { calls: await callService.list(await authService.current(req), query) });
+      sendJson(res, 200, await callService.list(await authService.current(req), query));
     },
   },
   {

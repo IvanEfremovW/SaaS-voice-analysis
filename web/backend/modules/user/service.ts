@@ -1,7 +1,7 @@
 import { dataProvider } from '#backend/infrastructure/data-provider.ts';
 import { HttpError } from '#backend/infrastructure/http.ts';
 import { UserClient } from './client.ts';
-import type { CreateUserInput, User } from './entity.ts';
+import type { CreateUserInput, User, UserPage } from './entity.ts';
 import { checkSystemAdmin } from './roles.ts';
 import type { ProviderUser } from './types.ts';
 
@@ -14,9 +14,16 @@ export class UserService {
     this.#client = client;
   }
 
-  /** Everyone logged in sees the list: the calls page filters by employee. */
+  /** All users, for everyone logged in: the calls page filters by them, and names come from them. */
   async list(): Promise<User[]> {
-    return (await this.#client.list()).map(toUser);
+    return (await this.#client.list()).users.map(toUser);
+  }
+
+  /** One page of users with their numbers of calls, for the system admin's Users page. */
+  async page(by: User, page: { offset?: string; limit?: string }): Promise<UserPage> {
+    checkSystemAdmin(by, MANAGE);
+    const { users, total } = await this.#client.list(page);
+    return { users: users.map((user) => ({ ...toUser(user), callCount: user.callCount ?? 0 })), total };
   }
 
   async get(id: string): Promise<User> {

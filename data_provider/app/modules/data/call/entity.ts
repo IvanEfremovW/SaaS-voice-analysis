@@ -47,15 +47,30 @@ export type CreateCallInput = CallMetadata & { recording: Recording };
 /** reviewScore: 0 to 10, or null to clear it. description: text, or null (or "") to clear it. */
 export type UpdateCallInput = Partial<CallMetadata> & { reviewScore?: number | null; description?: string | null };
 
+/** What the list can be sorted by. userName: the employee's name; rating: the analysis's. */
+export const CALL_SORTS = ['startedAt', 'userName', 'clientPhone', 'durationSec', 'rating', 'reviewScore'] as const;
+export type CallSort = (typeof CALL_SORTS)[number];
+
 export type CallFilter = {
   userId?: string;
   /** Calls taken by this user, or "none" for the ones nobody has taken */
   reviewerId?: string;
   status?: CallStatus;
+  direction?: CallDirection;
   /** Calls with from <= startedAt < to, ISO-8601 */
   from?: string;
   to?: string;
+  /** startedAt if not given. Calls without a rating or score come last, whichever the order. */
+  sort?: CallSort;
+  /** desc if not given */
+  order?: 'asc' | 'desc';
+  /** Paging: 0 and 50 if not given (see app/infrastructure/page.ts) */
+  offset?: number;
+  limit?: number;
 };
+
+/** One page of the list, with the number of all the calls that match. */
+export type CallPage = { calls: Call[]; total: number };
 
 /**
  * Gives the calls one reviewer (or none, with null). With onlyIfReviewerIn, only the calls whose reviewer is

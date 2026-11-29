@@ -1,6 +1,9 @@
 // POST   /calls?userId=&clientPhone=&direction=&startedAt=&durationSec=&name=   body: the recording -> 201 { call }
-// GET    /calls?userId=&reviewerId=&status=&from=&to=        -> { calls }  (newest first; each with its rating)
+// GET    /calls?userId=&reviewerId=&status=&direction=&from=&to=&sort=&order=&offset=&limit=
+//        -> { calls, total }  (one page, newest first by default; each call with its rating)
 //        reviewerId: calls taken by this user to review, or "none" for the ones nobody has taken
+//        sort: startedAt, userName, clientPhone, durationSec, rating, reviewScore (no rating/score: last)
+//        offset/limit: the page, 0 and 50 if not given, limit at most 200; total counts all that match
 // GET    /calls/:id                                          -> { call }
 // PATCH  /calls/:id   { userId?, clientPhone?, direction?, startedAt?, durationSec?, reviewScore?, description? } -> { call }
 //        reviewScore: the admins' own score, 0 to 10, or null to clear it
@@ -20,9 +23,9 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { config } from '#app/config.ts';
+import { readPage } from '#app/infrastructure/page.ts';
 import { FileError, tooLargeMessage } from '#app/modules/data/file/entity.ts';
 import { StatusError } from '#app/modules/data/status/entity.ts';
-import type { CallStatus } from '#app/modules/data/status/entity.ts';
 import { TranscriptionError } from '#app/modules/data/transcription/entity.ts';
 import { CallError } from './entity.ts';
 import type { CallDirection, CallFilter } from './entity.ts';
@@ -55,14 +58,12 @@ const routes: Route[] = [
     method: 'GET',
     pattern: /^\/calls$/,
     handler: async (_, res, url) => {
-      const filter: CallFilter = {};
-      for (const key of ['userId', 'reviewerId', 'from', 'to'] as const) {
+      const filter: Record<string, unknown> = readPage(url);
+      for (const key of ['userId', 'reviewerId', 'status', 'direction', 'from', 'to', 'sort', 'order'] as const) {
         const value = url.searchParams.get(key);
         if (value) filter[key] = value;
       }
-      const status = url.searchParams.get('status');
-      if (status) filter.status = status as CallStatus;
-      sendJson(res, 200, { calls: await callService.list(filter) });
+      sendJson(res, 200, await callService.list(filter as CallFilter));
     },
   },
   {

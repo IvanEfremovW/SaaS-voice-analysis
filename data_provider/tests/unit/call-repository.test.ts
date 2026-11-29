@@ -115,21 +115,64 @@ describe('CallRepository', () => {
     assert.deepEqual(deleted, ['s1']);
   });
 
-  it('builds the list filter from userId, status and the period', async () => {
-    let where: unknown;
+  it('builds the list filter from userId, status, direction and the period, and pages in the database', async () => {
+    let query: { where?: unknown; skip?: number; take?: number; orderBy?: unknown } = {};
     const repo = new CallRepository(
       fakeDb({
+        count: async () => 120,
         findMany: async (a) => {
-          where = (a as { where: unknown }).where;
-          return [];
+          query = a as typeof query;
+          return [row];
         },
       }),
     );
-    await repo.list({ userId: 'u1', status: 'REVIEWED', from: '2026-11-01T00:00:00Z' });
-    assert.deepEqual(where, {
+    const page = await repo.list({
+      userId: 'u1', status: 'REVIEWED', direction: 'OUTGOING', from: '2026-11-01T00:00:00Z', offset: 50, limit: 50,
+    });
+    assert.deepEqual(query.where, {
       user_id: 'u1',
       status: { value: 'REVIEWED' },
+      direction: 'OUTGOING',
       started_at: { gte: new Date('2026-11-01T00:00:00Z') },
     });
+    assert.deepEqual([query.skip, query.take], [50, 50]);
+    assert.deepEqual(query.orderBy, [{ started_at: 'desc' }, { started_at: 'desc' }, { id: 'asc' }]);
+    assert.equal(page.total, 120);
+    assert.equal(page.calls[0]?.id, 'c1');
+  });
+
+  it('sorts by each column, the employee by name, a missing score last', async () => {
+    const orders: unknown[] = [];
+    const repo = new CallRepository(
+      fakeDb({ count: async () => 0, findMany: async (a) => (orders.push((a as { orderBy: unknown[] }).orderBy[0]), []) }),
+    );
+    for (const sort of ['userName', 'clientPhone', 'durationSec', 'reviewScore'] as const) {
+      await repo.list({ sort, order: 'asc', offset: 0, limit: 50 });
+    }
+    assert.deepEqual(orders, [
+      { user: { name: 'asc' } },
+      { client_phone: 'asc' },
+      { duration_sec: 'asc' },
+      { review_score: { sort: 'asc', nulls: 'last' } },
+    ]);
+  });
+
+  it('by rating, cuts one page from the rated calls and then the unrated ones', async () => {
+    // 3 rated calls (r1..r3) and 2 unrated (u1, u2); pages of 2.
+    const rated = ['r1', 'r2', 'r3'];
+    const unrated = ['u1', 'u2'];
+    const repo = new CallRepository(
+      fakeDb({
+        count: async (a) => ((a as { where: { analysis?: unknown } }).where.analysis ? rated.length : rated.length + unrated.length),
+        findMany: async (a) => {
+          const { where, skip, take } = a as { where: { analysis: { is?: null; isNot?: null } }; skip: number; take: number };
+          const ids = 'isNot' in where.analysis ? rated : unrated;
+          return ids.slice(skip, skip + take).map((id) => ({ ...row, id }));
+        },
+      }),
+    );
+    const page = async (offset: number) => (await repo.list({ sort: 'rating', offset, limit: 2 })).calls.map((call) => call.id);
+    assert.deepEqual([await page(0), await page(2), await page(4)], [['r1', 'r2'], ['r3', 'u1'], ['u2']]);
+    assert.equal((await repo.list({ sort: 'rating', offset: 0, limit: 2 })).total, 5);
   });
 });

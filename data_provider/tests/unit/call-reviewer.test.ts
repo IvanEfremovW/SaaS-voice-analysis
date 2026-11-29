@@ -68,10 +68,12 @@ describe('taking calls to review', () => {
 
   it('filters by reviewer, "none" meaning calls nobody has taken', async () => {
     const wheres: unknown[] = [];
-    const db = { call: { findMany: async (args: { where: unknown }) => (wheres.push(args.where), []) } } as unknown as DatabaseClient;
+    const db = {
+      call: { count: async () => 0, findMany: async (args: { where: unknown }) => (wheres.push(args.where), []) },
+    } as unknown as DatabaseClient;
     const repo = new CallRepository(db);
-    await repo.list({ reviewerId: 'none' });
-    await repo.list({ reviewerId: 'a1' });
+    await repo.list({ reviewerId: 'none', offset: 0, limit: 50 });
+    await repo.list({ reviewerId: 'a1', offset: 0, limit: 50 });
     assert.deepEqual(wheres, [{ reviewer_id: null }, { reviewer_id: 'a1' }]);
   });
 });

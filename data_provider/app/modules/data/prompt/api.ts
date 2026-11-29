@@ -1,5 +1,6 @@
 // POST   /prompts                        { name, text?, categories?: [{ name, description? }] } -> 201 { prompt }
-// GET    /prompts                                                       -> { prompts }  (by name)
+// GET    /prompts?offset=&limit=                                        -> { prompts, total }  (by name; all
+//                                                                           without offset/limit)
 // GET    /prompts/default                                               -> { prompt }   (404 if there are no prompts)
 // GET    /prompts/:id                                                   -> { prompt }
 // PATCH  /prompts/:id                    { name?, text?, isDefault? }   -> { prompt }
@@ -14,6 +15,7 @@
 // This service doesn't know who is logged in: the caller (the web backend) lets only admins change prompts.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { readPage } from '#app/infrastructure/page.ts';
 import { PromptError } from './entity.ts';
 import { promptService } from './service.ts';
 
@@ -33,7 +35,9 @@ const routes: Route[] = [
   {
     method: 'GET',
     pattern: /^\/prompts$/,
-    handler: async (_, res) => sendJson(res, 200, { prompts: await promptService.list() }),
+    handler: async (req, res) => {
+      sendJson(res, 200, await promptService.list(readPage(new URL(req.url ?? '/', 'http://localhost'))));
+    },
   },
   // Before /prompts/:id, which it would match too.
   {

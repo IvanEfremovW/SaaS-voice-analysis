@@ -27,12 +27,12 @@ beforeEach(() => mock.method(authService, 'current', async () => anna));
 afterEach(() => mock.restoreAll());
 
 describe('call routes', () => {
-  it('GET /api/calls passes the filled query fields on', async () => {
-    const list = mock.method(callService, 'list', async () => [{ id: 'c1' } as Call]);
-    const res = await fetch(`${base}/api/calls?userId=u1&direction=&sort=durationSec&order=asc`);
+  it('GET /api/calls passes the filled query fields on and answers with the page', async () => {
+    const list = mock.method(callService, 'list', async () => ({ calls: [{ id: 'c1' } as Call], total: 120 }));
+    const res = await fetch(`${base}/api/calls?userId=u1&direction=&sort=durationSec&order=asc&offset=50&limit=50`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { calls: [{ id: 'c1' }] });
-    assert.deepEqual(list.mock.calls[0]?.arguments, [anna, { userId: 'u1', sort: 'durationSec', order: 'asc' }]);
+    assert.deepEqual(await res.json(), { calls: [{ id: 'c1' }], total: 120 });
+    assert.deepEqual(list.mock.calls[0]?.arguments, [anna, { userId: 'u1', sort: 'durationSec', order: 'asc', offset: '50', limit: '50' }]);
   });
 
   it('answers with the status of an HttpError', async () => {

@@ -13,9 +13,8 @@ import type {
   AnalysisInfo,
   Call,
   CallDetails,
-  CallDirection,
+  CallList,
   CallQuery,
-  CallSort,
   CallStatus,
   FileInfo,
   NewCallQuery,
@@ -25,8 +24,6 @@ import type {
 } from './entity.ts';
 import type { ProviderAnalysis, ProviderCall, ProviderFile, ProviderTask, ProviderTranscriptionDocument } from './types.ts';
 
-const SORTS: CallSort[] = ['startedAt', 'userName', 'clientPhone', 'durationSec', 'rating', 'reviewScore'];
-const DIRECTIONS: CallDirection[] = ['INCOMING', 'OUTGOING'];
 const STATUSES: CallStatus[] = ['UNREVIEWED', 'REVIEWED'];
 // Most calls whose status one request changes (data_provider's limit too).
 const MAX_BATCH = 1000;
@@ -53,38 +50,24 @@ export class CallService {
   }
 
   /**
-   * Calls with the names of their employees, filtered and sorted (newest first if no sort is given).
-   * Calls without a rating come last, whichever the order. An employee gets only their own calls.
+   * One page of the calls (50 unless asked otherwise) with the names of their employees, and how many match in all.
+   * data_provider filters, sorts (newest first if no sort is given; no rating or score last) and pages them.
+   * An employee gets only their own calls, and can't sort by what they don't see (the rating, the score).
    */
-  async list(by: User, query: CallQuery = {}): Promise<Call[]> {
-    const { direction, status, from, to, sort = 'startedAt', order = 'desc' } = query;
-    const userId = canReview(by) ? query.userId : by.id;
+  async list(by: User, query: CallQuery = {}): Promise<CallList> {
+    const admin = canReview(by);
+    const { status, direction, from, to, order, offset, limit } = query;
+    const userId = admin ? query.userId : by.id;
     // Who reviews is a matter of admins; an employee's list is their own calls anyway.
-    const reviewerId = canReview(by) ? query.reviewerId : undefined;
-    if (reviewerId !== undefined && (typeof reviewerId !== 'string' || !reviewerId)) {
-      throw new HttpError(400, 'Поле "reviewerId" должно быть id пользователя или none');
-    }
-    if (direction !== undefined && !DIRECTIONS.includes(direction)) {
-      throw new HttpError(400, `Поле "direction" должно быть одним из: ${DIRECTIONS.join(', ')}`);
-    }
-    if (status !== undefined && !STATUSES.includes(status)) {
-      throw new HttpError(400, `Поле "status" должно быть одним из: ${STATUSES.join(', ')}`);
-    }
-    if (!SORTS.includes(sort)) throw new HttpError(400, `Поле "sort" должно быть одним из: ${SORTS.join(', ')}`);
-    if (order !== 'asc' && order !== 'desc') throw new HttpError(400, 'Поле "order" должно быть asc или desc');
+    const reviewerId = admin ? query.reviewerId : undefined;
+    const sort = !admin && (query.sort === 'rating' || query.sort === 'reviewScore') ? undefined : query.sort;
 
-    // data_provider filters by employee, status and period; it doesn't know directions.
-    const [calls, users] = await Promise.all([this.#calls.list({ userId, reviewerId, status, from, to }), this.#users.list()]);
+    const [{ calls, total }, users] = await Promise.all([
+      this.#calls.list({ userId, reviewerId, status, direction, from, to, sort, order, offset, limit }),
+      this.#users.list(),
+    ]);
     const names = new Map(users.map((user) => [user.id, user.name]));
-    const sign = order === 'asc' ? 1 : -1;
-    return calls
-      .filter((call) => direction === undefined || call.direction === direction)
-      .map((call) => toCall(call, names, canReview(by)))
-      .sort((a, b) => {
-        const [x, y] = [a[sort], b[sort]];
-        if (x === null || y === null) return (x === null ? 1 : 0) - (y === null ? 1 : 0);
-        return compare(x, y) * sign;
-      });
+    return { calls: calls.map((call) => toCall(call, names, admin)), total };
   }
 
   /** The call with its employee, review, recording, and its transcription and analysis with their latest runs. */
@@ -298,9 +281,6 @@ function toTaskInfo(task: ProviderTask): TaskInfo {
   };
 }
 
-function compare(a: string | number, b: string | number): number {
-  return typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'ru');
-}
 
 export const callService = new CallService(
   new CallClient(dataProvider),

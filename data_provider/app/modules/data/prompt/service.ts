@@ -1,10 +1,12 @@
 import { database } from '#app/infrastructure/database.ts';
+import { checkPage } from '#app/infrastructure/page.ts';
 import { PromptError } from './entity.ts';
 import type {
   CategoryInput,
   CreatePromptInput,
   Prompt,
   PromptCategory,
+  PromptPage,
   UpdateCategoryInput,
   UpdatePromptInput,
 } from './entity.ts';
@@ -37,8 +39,10 @@ export class PromptService {
     return (await this.#prompts.findDefault()) ?? fail(404, 'Промта по умолчанию нет: сначала создайте промт');
   }
 
-  async list(): Promise<Prompt[]> {
-    return this.#prompts.list();
+  /** All prompts when no offset or limit is given, otherwise one page of them; by name. */
+  async list(query: { offset?: number; limit?: number } = {}): Promise<PromptPage> {
+    if (query.offset === undefined && query.limit === undefined) return this.#prompts.list();
+    return this.#prompts.list(checkPage(query, (message) => fail(400, message)));
   }
 
   /**

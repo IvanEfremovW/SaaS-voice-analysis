@@ -1,7 +1,8 @@
 import type { DatabaseClient } from '#app/infrastructure/database.ts';
 import type { User as UserRow } from '#app/generated/prisma/client.ts';
 import { UserError } from './entity.ts';
-import type { User } from './entity.ts';
+import type { Page } from '#app/infrastructure/page.ts';
+import type { User, UserPage } from './entity.ts';
 import type { NewUser, UserChange, UserWithPasswordHash } from './types.ts';
 
 export class UserRepository {
@@ -36,9 +37,17 @@ export class UserRepository {
     return row && { user: toUser(row), passwordHash: row.password_hash };
   }
 
-  async list(): Promise<User[]> {
-    const rows = await this.#db.user.findMany({ orderBy: { created_at: 'asc' } });
-    return rows.map(toUser);
+  /** All users, or one page of them, oldest first, each with their number of calls. */
+  async list(page?: Page): Promise<UserPage> {
+    const [total, rows] = await Promise.all([
+      this.#db.user.count(),
+      this.#db.user.findMany({
+        orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+        include: { _count: { select: { calls: true } } },
+        ...(page && { skip: page.offset, take: page.limit }),
+      }),
+    ]);
+    return { users: rows.map((row) => ({ ...toUser(row), callCount: row._count.calls })), total };
   }
 
   /** Null if there is no such user. */

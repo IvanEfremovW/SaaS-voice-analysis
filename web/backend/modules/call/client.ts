@@ -18,8 +18,9 @@ export class CallClient {
     this.#dataProvider = dataProvider;
   }
 
-  async list(filter: ProviderCallFilter): Promise<ProviderCall[]> {
-    return (await this.#dataProvider.get<{ calls: ProviderCall[] }>('/calls', filter)).calls;
+  /** One page of the calls that match (data_provider filters, sorts and pages them), and how many match in all. */
+  async list(filter: ProviderCallFilter): Promise<{ calls: ProviderCall[]; total: number }> {
+    return this.#dataProvider.get<{ calls: ProviderCall[]; total: number }>('/calls', filter);
   }
 
   /** Creates the call with its recording, which data_provider checks (format, size) and stores. */

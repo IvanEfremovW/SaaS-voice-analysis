@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Form, Link, useActionData, useLoaderData, useNavigation, useSearchParams } from 'react-router';
 import type { CallSort, CallStatus } from '#backend/modules/call/entity.ts';
+import { Pager } from '#frontend/components/Pager.tsx';
 import { StatusBadge } from '#frontend/components/StatusBadge.tsx';
 import { canReview, useCurrentUser } from '#frontend/currentUser.ts';
 import type { User } from '#backend/modules/user/entity.ts';
@@ -18,7 +19,7 @@ function outcome({ intent, updated, skipped }: { intent: BulkIntent; updated: nu
 
 export function CallsPage() {
   // What callsLoader returned: the page is drawn only once the calls have arrived.
-  const { calls, users, sort, order } = useLoaderData<typeof callsLoader>();
+  const { calls, total, page, users, sort, order } = useLoaderData<typeof callsLoader>();
   const result = useActionData<typeof callsAction>();
   const navigation = useNavigation();
   const [searchParams] = useSearchParams();
@@ -265,6 +266,7 @@ export function CallsPage() {
           </tbody>
         </table>
       )}
+      <Pager page={page} total={total} />
     </>
   );
 }
@@ -281,6 +283,8 @@ function SortableTh({ column, children }: { column: CallSort; children: ReactNod
   const next = new URLSearchParams(searchParams);
   next.set('sort', column);
   next.set('order', active && order === 'desc' ? 'asc' : 'desc');
+  // Another order puts other calls on each page, so it starts from the first one.
+  next.delete('page');
 
   return (
     <th>

@@ -1,5 +1,6 @@
 // POST   /users                  { name, email, password, role? } -> 201 { user }  (role USER or ADMIN)
-// GET    /users                                                  -> { users }
+// GET    /users?offset=&limit=                                   -> { users, total }  (each with callCount;
+//                                                                    all users without offset/limit)
 // GET    /users/:id                                              -> { user }
 // PATCH  /users/:id              { name?, email?, role? }        -> { user }  (the system admin's role stays)
 // PUT    /users/:id/password     { password }                    -> 204  (ends the user's sessions)
@@ -12,6 +13,7 @@
 // This service doesn't know who is logged in: the caller (the web backend) decides who may do what.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { readPage } from '#app/infrastructure/page.ts';
 import { UserError } from './entity.ts';
 import { userService } from './service.ts';
 
@@ -30,7 +32,9 @@ const routes: Route[] = [
   {
     method: 'GET',
     pattern: /^\/users$/,
-    handler: async (_, res) => sendJson(res, 200, { users: await userService.list() }),
+    handler: async (req, res) => {
+      sendJson(res, 200, await userService.list(readPage(new URL(req.url ?? '/', 'http://localhost'))));
+    },
   },
   {
     method: 'GET',

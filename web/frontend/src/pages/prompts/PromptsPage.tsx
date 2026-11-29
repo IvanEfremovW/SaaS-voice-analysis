@@ -1,9 +1,10 @@
 import { Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
+import { Pager } from '#frontend/components/Pager.tsx';
 import { formatDate } from '#frontend/format.ts';
 import type { promptsAction, promptsLoader } from './route.ts';
 
 export function PromptsPage() {
-  const prompts = useLoaderData<typeof promptsLoader>();
+  const { prompts, total, page } = useLoaderData<typeof promptsLoader>();
   const result = useActionData<typeof promptsAction>();
   const navigation = useNavigation();
 
@@ -40,6 +41,7 @@ export function PromptsPage() {
           </tbody>
         </table>
       )}
+      <Pager page={page} total={total} />
 
       <h2 className="spaced">Новый промт</h2>
       <Form method="post" className="row">

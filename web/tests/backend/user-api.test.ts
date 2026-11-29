@@ -45,4 +45,17 @@ describe('user routes', () => {
     assert.equal(res.status, 409);
     assert.equal((await res.json()).error, 'The user still has calls');
   });
+
+  it('GET /api/users gives all users without a page, and a page with one', async () => {
+    mock.method(authService, 'current', async () => anna);
+    const all = mock.method(userService, 'list', async () => [anna]);
+    const page = mock.method(userService, 'page', async () => ({ users: [{ ...anna, callCount: 2 }], total: 61 }));
+    assert.deepEqual(await (await fetch(`${base}/api/users`)).json(), { users: [anna] });
+    assert.deepEqual(await (await fetch(`${base}/api/users?offset=50&limit=50`)).json(), {
+      users: [{ ...anna, callCount: 2 }],
+      total: 61,
+    });
+    assert.equal(all.mock.callCount(), 1);
+    assert.deepEqual(page.mock.calls[0]?.arguments, [anna, { offset: '50', limit: '50' }]);
+  });
 });

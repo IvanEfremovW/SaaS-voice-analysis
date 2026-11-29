@@ -8,8 +8,18 @@ import { statusService } from '#app/modules/data/status/service.ts';
 import type { StatusService } from '#app/modules/data/status/service.ts';
 import { transcriptionService } from '#app/modules/data/transcription/service.ts';
 import type { TranscriptionService } from '#app/modules/data/transcription/service.ts';
-import { CALL_DIRECTIONS, CallError } from './entity.ts';
-import type { AssignReviewerInput, Call, CallFilter, CallMetadata, CreateCallInput, Recording, UpdateCallInput } from './entity.ts';
+import { checkPage } from '#app/infrastructure/page.ts';
+import { CALL_DIRECTIONS, CALL_SORTS, CallError } from './entity.ts';
+import type {
+  AssignReviewerInput,
+  Call,
+  CallFilter,
+  CallMetadata,
+  CallPage,
+  CreateCallInput,
+  Recording,
+  UpdateCallInput,
+} from './entity.ts';
 import { CallRepository } from './repository.ts';
 
 // Most calls whose status one request changes.
@@ -45,7 +55,20 @@ export class CallService {
     return (await this.#calls.findById(id)) ?? notFound(id);
   }
 
-  async list(filter: CallFilter = {}): Promise<Call[]> {
+  /** One page of the calls that match (50 if no limit is given), and how many match in all. */
+  async list(filter: CallFilter = {}): Promise<CallPage> {
+    const page = checkPage(filter, (message) => {
+      throw new CallError(400, message);
+    });
+    if (filter.direction !== undefined && !CALL_DIRECTIONS.includes(filter.direction)) {
+      throw new CallError(400, `Поле "direction" должно быть одним из: ${CALL_DIRECTIONS.join(', ')}`);
+    }
+    if (filter.sort !== undefined && !CALL_SORTS.includes(filter.sort)) {
+      throw new CallError(400, `Поле "sort" должно быть одним из: ${CALL_SORTS.join(', ')}`);
+    }
+    if (filter.order !== undefined && filter.order !== 'asc' && filter.order !== 'desc') {
+      throw new CallError(400, 'Поле "order" должно быть asc или desc');
+    }
     if (filter.status !== undefined && !CALL_STATUSES.includes(filter.status)) {
       throw new CallError(400, `Поле "status" должно быть одним из: ${CALL_STATUSES.join(', ')}`);
     }
@@ -57,7 +80,7 @@ export class CallService {
         throw new CallError(400, `Поле "${key}" должно быть датой ISO-8601`);
       }
     }
-    return this.#calls.list(filter);
+    return this.#calls.list({ ...filter, ...page });
   }
 
   async update(id: string, input: UpdateCallInput): Promise<Call> {

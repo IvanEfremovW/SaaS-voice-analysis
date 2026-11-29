@@ -80,9 +80,9 @@ class FakeCallClient extends CallClient {
   constructor() {
     super(dataProvider);
   }
-  override async list(filter: ProviderCallFilter): Promise<ProviderCall[]> {
+  override async list(filter: ProviderCallFilter): Promise<{ calls: ProviderCall[]; total: number }> {
     this.filters.push(filter);
-    return this.calls;
+    return { calls: this.calls, total: 120 };
   }
   override async get(id: string): Promise<ProviderCall> {
     return this.calls.find((call) => call.id === id)!;
@@ -169,8 +169,8 @@ class FakeUserClient extends UserClient {
   constructor() {
     super(dataProvider);
   }
-  override async list(): Promise<ProviderUser[]> {
-    return users;
+  override async list(): Promise<{ users: ProviderUser[]; total: number }> {
+    return { users, total: users.length };
   }
 }
 
@@ -186,13 +186,16 @@ function setup() {
 const isHttpError = (status: number) => (err: HttpError) => err.status === status;
 
 describe('CallService.list', () => {
-  it('adds the names of the employees, newest call first', async () => {
+  it('passes the filters, the sort and the page on, and adds the names of the employees', async () => {
     const { calls, service } = setup();
-    const list = await service.list(anna, { userId: 'u1', from: '2026-11-01T00:00:00.000Z' });
+    const query = {
+      userId: 'u1', status: 'REVIEWED', direction: 'INCOMING', from: '2026-11-01T00:00:00.000Z',
+      sort: 'durationSec', order: 'asc', offset: '50', limit: '50',
+    } as const;
+    const { calls: list, total } = await service.list(anna, query);
 
-    assert.deepEqual(calls.filters, [
-      { userId: 'u1', reviewerId: undefined, status: undefined, from: '2026-11-01T00:00:00.000Z', to: undefined },
-    ]);
+    assert.deepEqual(calls.filters, [{ ...query, reviewerId: undefined, to: undefined }]);
+    assert.equal(total, 120);
     assert.deepEqual(
       list.map((call) => [call.id, call.userName]),
       [
@@ -217,39 +220,12 @@ describe('CallService.list', () => {
     });
   });
 
-  it('filters by direction and sorts by the given column', async () => {
-    const { service } = setup();
-    const incoming = await service.list(anna, { direction: 'INCOMING', sort: 'durationSec', order: 'asc' });
-    assert.deepEqual(
-      incoming.map((call) => call.id),
-      ['c3', 'c1'],
-    );
-
-    const byName = await service.list(anna, { sort: 'userName', order: 'desc' });
-    assert.deepEqual(
-      byName.map((call) => call.userName),
-      ['Борис', 'Анна', '—'],
-    );
-  });
-
-  it('sorts by rating with the calls without one last, whichever the order', async () => {
-    const { service } = setup();
-    assert.deepEqual((await service.list(anna, { sort: 'rating', order: 'desc' })).map((call) => call.id), ['c3', 'c1', 'c2']);
-    assert.deepEqual((await service.list(anna, { sort: 'rating', order: 'asc' })).map((call) => call.id), ['c1', 'c3', 'c2']);
-  });
-
-  it('leaves the status filter to data_provider', async () => {
+  it('an employee can\'t sort by what they don\'t see: the rating and the score', async () => {
     const { calls, service } = setup();
-    await service.list(anna, { status: 'REVIEWED' });
-    assert.equal(calls.filters[0]?.status, 'REVIEWED');
-  });
-
-  it('refuses an unknown sort, order, direction or status, and sorting by direction or status', async () => {
-    const { service } = setup();
-    const invalid = [{ sort: 'fileId' }, { sort: 'direction' }, { sort: 'status' }, { order: 'up' }, { direction: 'SIDEWAYS' }, { status: 'DONE' }];
-    for (const query of invalid) {
-      await assert.rejects(service.list(anna, query as never), isHttpError(400));
-    }
+    await service.list(boris, { sort: 'rating' });
+    await service.list(boris, { sort: 'reviewScore' });
+    await service.list(boris, { sort: 'durationSec' });
+    assert.deepEqual(calls.filters.map((filter) => filter.sort), [undefined, undefined, 'durationSec']);
   });
 });
 
@@ -398,7 +374,7 @@ describe('an employee and their calls', () => {
     };
     calls.tasks = { TRANSCRIPTION: providerTask({ callId: 'c2', status: 'SUCCEEDED', error: null }) };
 
-    const [own] = await service.list(boris);
+    const [own] = (await service.list(boris)).calls;
     assert.equal(own?.rating, null);
     assert.equal(own?.description, null);
     const details = await service.get(boris, 'c2');
@@ -438,7 +414,7 @@ describe('who reviews a call, and the admins\u2019 score', () => {
   it('admins filter by reviewer and see who has taken a call and its score', async () => {
     const { calls, service } = setup();
     Object.assign(calls.calls[0]!, { reviewerId: 'u1', reviewScore: 8 });
-    const list = await service.list(anna, { reviewerId: 'none' });
+    const { calls: list } = await service.list(anna, { reviewerId: 'none' });
     assert.equal(calls.filters[0]?.reviewerId, 'none');
     assert.deepEqual(list.find((call) => call.id === 'c1')?.reviewer, { id: 'u1', name: 'Анна' });
     assert.equal(list.find((call) => call.id === 'c1')?.reviewScore, 8);
@@ -447,7 +423,7 @@ describe('who reviews a call, and the admins\u2019 score', () => {
   it('an employee sees neither, and can\'t filter by reviewer', async () => {
     const { calls, service } = setup();
     Object.assign(calls.calls[1]!, { reviewerId: 'u1', reviewScore: 8 });
-    const [own] = await service.list(boris, { reviewerId: 'u1' });
+    const [own] = (await service.list(boris, { reviewerId: 'u1' })).calls;
     assert.equal(calls.filters[0]?.reviewerId, undefined);
     assert.equal(own?.reviewer, null);
     assert.equal(own?.reviewScore, null);

@@ -1,7 +1,8 @@
 import { database } from '#app/infrastructure/database.ts';
+import { checkPage } from '#app/infrastructure/page.ts';
 import { SessionRepository } from '#app/modules/data/session/repository.ts';
 import { ASSIGNABLE_ROLES, UserError } from './entity.ts';
-import type { CheckPasswordInput, CreateUserInput, UpdateUserInput, User } from './entity.ts';
+import type { CheckPasswordInput, CreateUserInput, UpdateUserInput, User, UserPage } from './entity.ts';
 import { PasswordHasher, passwordHasher } from './password.ts';
 import { UserRepository } from './repository.ts';
 
@@ -33,8 +34,14 @@ export class UserService {
     return (await this.#users.findById(id)) ?? notFound(id);
   }
 
-  async list(): Promise<User[]> {
-    return this.#users.list();
+  /** All users when no offset or limit is given (e.g. for a select), otherwise one page of them. */
+  async list(query: { offset?: number; limit?: number } = {}): Promise<UserPage> {
+    if (query.offset === undefined && query.limit === undefined) return this.#users.list();
+    return this.#users.list(
+      checkPage(query, (message) => {
+        throw new UserError(400, message);
+      }),
+    );
   }
 
   /** The system admin's role never changes. */
