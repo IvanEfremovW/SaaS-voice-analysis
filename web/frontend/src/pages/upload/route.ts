@@ -4,6 +4,7 @@ import type { Call } from '#backend/modules/call/entity.ts';
 import type { User } from '#backend/modules/user/entity.ts';
 import { HttpError, api } from '#frontend/api.ts';
 import { canReview } from '#frontend/currentUser.ts';
+import { PHONE_RULE, formatPhone } from '#frontend/phone.ts';
 import { UploadPage } from './UploadPage.tsx';
 
 /** The users a call can belong to. Only admins upload calls. */
@@ -22,6 +23,9 @@ export async function uploadAction({ request }: ActionFunctionArgs) {
   // datetime-local gives the browser's local time without a zone; as a Date it becomes an exact moment.
   const startedAt = new Date(field('startedAt'));
   if (Number.isNaN(startedAt.getTime())) return { error: 'Укажите дату и время звонка' };
+  // Checked before the recording (up to 100 MB) is sent; data_provider checks it again.
+  const clientPhone = formatPhone(field('clientPhone'));
+  if (clientPhone === null) return { error: PHONE_RULE };
 
   let call: Call;
   try {
@@ -29,7 +33,7 @@ export async function uploadAction({ request }: ActionFunctionArgs) {
       '/calls',
       {
         userId: field('userId'),
-        clientPhone: field('clientPhone'),
+        clientPhone,
         direction: field('direction'),
         startedAt: startedAt.toISOString(),
         name: recording.name,

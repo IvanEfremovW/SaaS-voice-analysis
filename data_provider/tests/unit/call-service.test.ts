@@ -127,7 +127,7 @@ describe('CallService', () => {
     const { service } = setup();
     const call = await service.create(input);
     assert.equal(call.fileId, 'file1');
-    assert.equal(call.clientPhone, '+7 900 123-45-67');
+    assert.equal(call.clientPhone, '+7 900 123 45-67');
     assert.equal(call.durationSec, 1);
     assert.equal(call.status.value, 'UNREVIEWED');
     assert.deepEqual(log, ['upload file1 call.wav', 'create call with file1']);

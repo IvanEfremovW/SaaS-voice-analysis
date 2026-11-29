@@ -1,6 +1,32 @@
+import { useState } from 'react';
 import { Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
 import { DIRECTION_LABELS } from '#frontend/format.ts';
+import { PHONE_RULE, formatPhone } from '#frontend/phone.ts';
 import type { uploadAction, uploadLoader } from './route.ts';
+
+/**
+ * The other side's phone. Once the field is left, it shows the number as it will be saved ("+7 900 123 45-67"),
+ * or what is wrong with it.
+ */
+function PhoneField() {
+  const [checked, setChecked] = useState<{ phone: string | null } | null>(null);
+  return (
+    <label className="field">
+      Телефон собеседника
+      <input
+        name="clientPhone"
+        type="tel"
+        required
+        placeholder="+7 900 123-45-67"
+        onBlur={(event) => setChecked(event.target.value.trim() ? { phone: formatPhone(event.target.value) } : null)}
+        onChange={() => setChecked(null)}
+        aria-invalid={checked?.phone === null}
+      />
+      {checked && checked.phone === null && <span className="error">{PHONE_RULE}</span>}
+      {checked?.phone && <span className="muted">Сохранится как {checked.phone}</span>}
+    </label>
+  );
+}
 
 /** Now, as datetime-local wants it: "2026-11-29T10:15" in the browser's time zone. */
 function nowLocal(): string {
@@ -40,10 +66,7 @@ export function UploadPage() {
             ))}
           </select>
         </label>
-        <label className="field">
-          Телефон собеседника
-          <input name="clientPhone" type="tel" required placeholder="+7 900 123-45-67" />
-        </label>
+        <PhoneField />
         <label className="field">
           Направление
           <select name="direction" defaultValue="INCOMING">

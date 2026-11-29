@@ -22,6 +22,7 @@ import type {
   Recording,
   UpdateCallInput,
 } from './entity.ts';
+import { PHONE_RULE, formatPhone } from './phone.ts';
 import { CallRepository } from './repository.ts';
 
 // Most calls whose status one request changes.
@@ -203,10 +204,10 @@ function validate(input: UpdateCallInput, isCreate: boolean): UpdateCallInput {
     result.userId = input.userId;
   }
   if (required('clientPhone')) {
-    if (typeof input.clientPhone !== 'string' || !/^\+?[\d\s()-]{3,32}$/.test(input.clientPhone.trim())) {
-      throw new CallError(400, 'Поле "clientPhone" должно быть номером телефона');
-    }
-    result.clientPhone = input.clientPhone.trim();
+    // Saved in one format, "+7 900 123 45-67", however it was written.
+    const phone = typeof input.clientPhone === 'string' ? formatPhone(input.clientPhone) : null;
+    if (phone === null) throw new CallError(400, PHONE_RULE);
+    result.clientPhone = phone;
   }
   if (required('direction')) {
     if (!CALL_DIRECTIONS.includes(input.direction as never)) {
