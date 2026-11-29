@@ -9,6 +9,7 @@ import { canReview } from '#backend/modules/user/roles.ts';
 import { userService } from '#backend/modules/user/service.ts';
 import type { UserService } from '#backend/modules/user/service.ts';
 import { CallClient } from './client.ts';
+import { SPEAKERS } from './entity.ts';
 import type {
   AnalysisInfo,
   Call,
@@ -248,18 +249,22 @@ function toCall(call: ProviderCall, names: Map<string, string>, forAdmin: boolea
   };
 }
 
-/** The phrases with their times; without phrases, the whole text as one line. */
+/**
+ * The phrases with their times and speakers; without phrases, the whole text as one line. A stereo recording
+ * is transcribed channel by channel, so each phrase knows its speaker; a mono one doesn't ("unknown").
+ */
 function toLines(document: ProviderTranscriptionDocument): TranscriptLine[] {
   const utterances = Array.isArray(document.utterances) ? document.utterances : [];
   const lines = utterances
-    .map((utterance: { start?: unknown; text?: unknown }) => ({
+    .map((utterance: { start?: unknown; text?: unknown; role?: unknown }) => ({
       start: typeof utterance?.start === 'number' ? utterance.start : null,
+      speaker: SPEAKERS.find((speaker) => speaker === utterance?.role) ?? null,
       text: typeof utterance?.text === 'string' ? utterance.text.trim() : '',
     }))
     .filter((line) => line.text);
   if (lines.length > 0) return lines;
   const text = typeof document.text === 'string' ? document.text.trim() : '';
-  return text ? [{ start: null, text }] : [];
+  return text ? [{ start: null, speaker: null, text }] : [];
 }
 
 /** Transcriptions and analyses are for admins only. */

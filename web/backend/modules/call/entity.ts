@@ -46,10 +46,16 @@ export type TaskInfo = {
   finishedAt: string | null;
 };
 
+/** Who says a phrase of the transcription. */
+export const SPEAKERS = ['client', 'employee'] as const;
+export type Speaker = (typeof SPEAKERS)[number];
+
 /** One phrase of the transcription. */
 export type TranscriptLine = {
   /** Seconds from the start of the call; null if the transcription has no times. */
   start: number | null;
+  /** Null if unknown: a mono recording, or a transcription made before speakers were told apart. */
+  speaker: Speaker | null;
   text: string;
 };
 

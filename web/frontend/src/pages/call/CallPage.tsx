@@ -6,6 +6,7 @@ import { StatusBadge } from '#frontend/components/StatusBadge.tsx';
 import { canReview, useCurrentUser } from '#frontend/currentUser.ts';
 import {
   DIRECTION_LABELS,
+  SPEAKER_LABELS,
   TASK_STATUS_LABELS,
   formatDate,
   formatDuration,
@@ -284,7 +285,10 @@ function ReviewStatus({ call, error, disabled }: { call: CallDetails; error: str
   );
 }
 
-/** The text of the transcription, phrase by phrase with its time; only to read. */
+/**
+ * The text of the transcription, phrase by phrase with its time and, when known, its speaker in their own
+ * colour; only to read. The two sides may talk at once, so phrases can overlap in time.
+ */
 function Transcript({ lines }: { lines: TranscriptLine[] }) {
   if (lines.length === 0) return <p className="muted">В транскрибации нет текста</p>;
   return (
@@ -292,7 +296,8 @@ function Transcript({ lines }: { lines: TranscriptLine[] }) {
       {lines.map((line, index) => (
         <p key={index}>
           {line.start !== null && <span className="time">{formatDuration(Math.floor(line.start))}</span>}
-          {line.text}
+          {line.speaker && <span className={`speaker ${line.speaker}`}>{SPEAKER_LABELS[line.speaker]}</span>}
+          <span>{line.text}</span>
         </p>
       ))}
     </div>

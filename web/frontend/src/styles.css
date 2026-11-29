@@ -349,15 +349,38 @@ textarea {
   background: var(--sidebar);
 }
 
+/* "00:12  [Клиент]  text": a long phrase wraps under its own text, not under the time */
 .transcript p {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   margin: 4px 0;
 }
 
 .transcript .time {
-  display: inline-block;
-  width: 48px;
+  flex: none;
+  width: 40px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+.transcript .speaker {
+  flex: none;
+  width: 76px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.transcript .speaker.client {
+  background: #fff1e5;
+  color: #953800;
+}
+
+.transcript .speaker.employee {
+  background: #ddf4ff;
+  color: #0550ae;
 }
 
 .summary {

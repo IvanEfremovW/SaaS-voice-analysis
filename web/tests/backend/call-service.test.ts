@@ -239,8 +239,8 @@ describe('CallService.get', () => {
       createdAt: '2026-11-04T00:00:00.000Z',
       file: { name: 'f2.wav', sizeBytes: 100 },
       lines: [
-        { start: 0.4, text: 'Здравствуйте!' },
-        { start: 2.1, text: 'Компания «Окна Плюс».' },
+        { start: 0.4, speaker: null, text: 'Здравствуйте!' },
+        { start: 2.1, speaker: null, text: 'Компания «Окна Плюс».' },
       ],
     });
     assert.equal(call.transcriptionTask, null);
@@ -266,9 +266,31 @@ describe('CallService.get', () => {
   it('gives the whole text as one line when the transcription has no phrases', async () => {
     const { calls, service } = setup();
     calls.document = { text: ' Только текст. ' };
-    assert.deepEqual((await service.get(anna, 'c1')).transcription?.lines, [{ start: null, text: 'Только текст.' }]);
+    assert.deepEqual((await service.get(anna, 'c1')).transcription?.lines, [{ start: null, speaker: null, text: 'Только текст.' }]);
     calls.document = {};
     assert.deepEqual((await service.get(anna, 'c1')).transcription?.lines, []);
+  });
+
+  it('tells who says each phrase of a stereo recording, and nothing when it is unknown', async () => {
+    const { calls, service } = setup();
+    calls.document = {
+      utterances: [
+        { text: 'Алло.', start: 0.2, end: 0.8, channel: 'left', role: 'client' },
+        { text: 'Добрый день!', start: 0.5, end: 1.4, channel: 'right', role: 'employee' },
+        { text: 'Эхо.', start: 2, end: 2.5, channel: 'mono', role: 'unknown' },
+        { text: 'Кто-то.', start: 3, end: 3.5, role: 'boss' },
+      ],
+    };
+    const lines = (await service.get(anna, 'c1')).transcription?.lines;
+    assert.deepEqual(
+      lines?.map(({ speaker, text }) => [speaker, text]),
+      [
+        ['client', 'Алло.'],
+        ['employee', 'Добрый день!'],
+        [null, 'Эхо.'],
+        [null, 'Кто-то.'],
+      ],
+    );
   });
 
   it('gives the analysis with the name of its prompt and a comment for every score', async () => {
