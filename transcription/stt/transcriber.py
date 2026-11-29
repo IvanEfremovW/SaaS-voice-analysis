@@ -20,12 +20,14 @@ from audio_decode import mono_float32
 from .config import TranscriberConfig
 from .coverage import RETRY_CONTEXT, retry_intervals, uncovered_intervals
 from .interfaces import (
+    AudioLevelAdapter,
     BaseTranscriber,
     TranscriptionResult,
     TranscriptionSegment,
     TranscriptionWord,
     build_utterances,
 )
+from .level import get_audio_level_adapter
 
 logger = logging.getLogger("STT.FasterWhisper")
 SAMPLE_RATE = 16000
@@ -73,12 +75,16 @@ class FasterWhisperTranscriber(BaseTranscriber):
     Реализация транскрибатора на базе библиотеки faster-whisper.
     """
 
-    def __init__(self, config: Optional[TranscriberConfig] = None) -> None:
+    def __init__(
+        self, config: Optional[TranscriberConfig] = None,
+        level_adapter: AudioLevelAdapter | None = None,
+    ) -> None:
         """
         Инициализирует модель faster-whisper с проверкой доступности GPU
         и автоматическим fallback на CPU.
         """
         self.config = config or TranscriberConfig()
+        self.level_adapter = level_adapter if level_adapter is not None else get_audio_level_adapter()
 
         # Нативная проверка CUDA через CTranslate2 без зависимости от PyTorch
         target_device = self.config.device
@@ -229,19 +235,19 @@ class FasterWhisperTranscriber(BaseTranscriber):
         :return: Валидированный TranscriptionResult.
         """
         # 1. Валидация и нормализация входных аудиоданных
-        audio_input: Union[str, np.ndarray]
+        audio_input: np.ndarray
 
         if isinstance(audio, Path):
             resolved_path = audio.resolve()
             if not resolved_path.is_file():
                 raise FileNotFoundError(f"Аудиофайл не найден: {resolved_path}")
-            audio_input = str(resolved_path)
+            audio_input = decode_audio(str(resolved_path), sampling_rate=SAMPLE_RATE)
 
         elif isinstance(audio, str):
             path_obj = Path(audio).resolve()
             if not path_obj.is_file():
                 raise FileNotFoundError(f"Аудиофайл не найден: {audio}")
-            audio_input = str(path_obj)
+            audio_input = decode_audio(str(path_obj), sampling_rate=SAMPLE_RATE)
 
         elif isinstance(audio, np.ndarray):
             if audio.size == 0:
@@ -262,6 +268,8 @@ class FasterWhisperTranscriber(BaseTranscriber):
                 "Ожидается str, pathlib.Path или numpy.ndarray."
             )
 
+        audio_input = self.level_adapter.prepare(audio_input)
+
         # 2. Определение параметров инференса
         language = kwargs.pop("language", self.config.language)
         beam_size = kwargs.pop("beam_size", self.config.beam_size)
@@ -277,9 +285,6 @@ class FasterWhisperTranscriber(BaseTranscriber):
             and word_timestamps
             and kwargs.get("clip_timestamps", "0") == "0"
         )
-        if recover and isinstance(audio_input, str):
-            audio_input = decode_audio(audio_input, sampling_rate=SAMPLE_RATE)
-
         options = dict(
             language=language,
             beam_size=beam_size,
@@ -293,7 +298,7 @@ class FasterWhisperTranscriber(BaseTranscriber):
         segment_duration = info.duration if info.duration is not None else float("inf")
         segments = _convert_segments(segments_generator, duration=segment_duration)
         recovered = []
-        if recover and isinstance(audio_input, np.ndarray) and audio_input.size:
+        if recover and audio_input.size:
             recovered = self._recover_speech(audio_input, segments, {**options, "language": info.language})
 
         if recovered:

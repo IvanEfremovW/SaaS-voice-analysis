@@ -5,12 +5,18 @@
 
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import List, Literal, Union
+from typing import List, Literal, Protocol, Union
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 AudioChannel = Literal["left", "right", "mono", "mixed"]
 SpeakerRole = Literal["client", "employee", "unknown"]
+
+
+class AudioLevelAdapter(Protocol):
+    """Подготавливает одну моно дорожку к распознаванию, не меняя её длительность."""
+
+    def prepare(self, audio: np.ndarray) -> np.ndarray: ...
 
 
 class TranscriptionWord(BaseModel):
