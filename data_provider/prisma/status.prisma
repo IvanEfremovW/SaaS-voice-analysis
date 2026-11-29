@@ -1,0 +1,21 @@
+/// Whether an admin has checked the call. Only an admin changes it; processing never does.
+enum CallStatus {
+  UNREVIEWED
+  REVIEWED
+}
+
+model Status {
+  id          String     @id @default(uuid())
+  value       CallStatus @default(UNREVIEWED)
+  /// Who marked the call REVIEWED, and when; both null while it is UNREVIEWED.
+  /// The reviewer turns null if that user is deleted, the review itself stays.
+  reviewer_id String?
+  reviewer    User?      @relation(fields: [reviewer_id], references: [id], onDelete: SetNull)
+  reviewed_at DateTime?
+  // Relation-only field (no column), required by Prisma for the call.status_id relation.
+  call        Call?
+  created_at  DateTime   @default(now())
+  updated_at  DateTime   @updatedAt
+
+  @@map("status")
+}

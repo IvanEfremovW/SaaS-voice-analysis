@@ -1,0 +1,23 @@
+/// What the analysis model concluded about a call from its transcription. A call has at most one analysis;
+/// it is deleted with the transcription it was made from, since a new transcription makes it outdated.
+model Analysis {
+  id               String        @id @default(uuid())
+  call_id          String        @unique
+  call             Call          @relation(fields: [call_id], references: [id], onDelete: Cascade)
+  transcription_id String        @unique
+  transcription    Transcription @relation(fields: [transcription_id], references: [id], onDelete: Cascade)
+  /// The prompt it was made with; null once that prompt is deleted
+  prompt_id        String?
+  prompt           Prompt?       @relation(fields: [prompt_id], references: [id], onDelete: SetNull)
+  /// A whole score from 0 to 10 for each category, e.g. [{"category": "Вежливость", "score": 8}];
+  /// other fields of an item (e.g. "comment") are whatever the analysis module adds
+  scores           Json
+  /// Share of the possible score, from 0 to 1: the sum of the scores divided by 10 per score.
+  /// Kept as a column to sort calls by; comparable between prompts with different numbers of categories.
+  rating           Float
+  summary          String
+  created_at       DateTime      @default(now())
+  updated_at       DateTime      @updatedAt
+
+  @@map("analysis")
+}

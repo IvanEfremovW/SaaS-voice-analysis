@@ -1,0 +1,6 @@
+logs/
+frontend/dist/
+
+# JavaScript
+node_modules
+frontend/.vite/

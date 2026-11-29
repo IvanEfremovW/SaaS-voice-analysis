@@ -1,0 +1,410 @@
+/* The whole look of the site: plain HTML elements plus a few classes. */
+
+:root {
+  --text: #1f2328;
+  --muted: #6e7781;
+  --border: #d8dee4;
+  --sidebar: #f6f8fa;
+  --accent: #0969da;
+  --danger: #cf222e;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+  background: #fff;
+}
+
+a {
+  color: var(--accent);
+}
+
+h1 {
+  margin: 0 0 16px;
+  font-size: 24px;
+}
+
+h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+h3 {
+  margin: 16px 0 8px;
+  font-size: 15px;
+}
+
+section {
+  margin-bottom: 32px;
+}
+
+button {
+  font: inherit;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+/* A button whose action can't be undone, e.g. deleting a call */
+button.danger:not(:disabled) {
+  color: var(--danger);
+}
+
+select,
+input {
+  font: inherit;
+  padding: 3px 6px;
+}
+
+/* Layout: the sidebar on the left, the page on the right */
+
+.layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  min-height: 100vh;
+}
+
+.sidebar {
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  padding: 16px 12px;
+}
+
+.sidebar .app-name {
+  margin: 0 8px 24px;
+  font-weight: 700;
+}
+
+.sidebar h3 {
+  margin: 0 8px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.sidebar ul {
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+}
+
+.sidebar a {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.sidebar a:hover {
+  background: #eaeef2;
+}
+
+/* NavLink adds "active" to the link of the current page. */
+.sidebar a.active {
+  background: #ddf4ff;
+  font-weight: 600;
+}
+
+.sidebar .account {
+  margin: 0 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.sidebar .account p {
+  margin: 0 0 8px;
+}
+
+/* The login page: a small form in the middle of the screen */
+.login {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  background: var(--sidebar);
+}
+
+.login form {
+  width: 320px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.login label.field {
+  max-width: none;
+}
+
+.login input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+main {
+  padding: 24px 32px;
+  min-width: 0;
+}
+
+/* While the next page loads or a form is being sent */
+main.busy {
+  opacity: 0.6;
+}
+
+/* Tables */
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+th,
+td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  font-weight: 600;
+}
+
+th a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* A table of "name: value" rows */
+table.details {
+  width: auto;
+  min-width: 480px;
+}
+
+table.details th {
+  width: 160px;
+  font-weight: normal;
+  color: var(--muted);
+}
+
+/* Small things */
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--danger);
+}
+
+.page-loader {
+  padding: 32px;
+  color: var(--muted);
+}
+
+.error-page {
+  padding: 16px;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: #ffebe9;
+}
+
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: #eaeef2;
+}
+
+.badge.REVIEWED {
+  background: #dafbe1;
+  color: #116329;
+}
+
+.badge.default {
+  background: #ddf4ff;
+  color: #0550ae;
+}
+
+/* Whether admins can choose a prompt: published, or a draft they can't see yet */
+.badge.published,
+.badge.draft {
+  margin-left: 4px;
+}
+
+.badge.published {
+  background: #dafbe1;
+  color: #116329;
+}
+
+.badge.draft {
+  background: #fff8c5;
+  color: #7d4e00;
+}
+
+/* Inputs and buttons in one line, e.g. a form of a category */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.row input[name='name'] {
+  width: 220px;
+}
+
+.row input[name='description'] {
+  flex: 1;
+  min-width: 240px;
+}
+
+h2.spaced {
+  margin-top: 32px;
+}
+
+/* The checkbox column of the calls list, and the bar that changes the chosen calls */
+/* "← Назад · Страница 2 из 7 · всего 312 · Вперёд →" under a list */
+.pager {
+  margin-top: 12px;
+}
+
+/* A page title with an action at the right */
+.title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* A link that looks like a button */
+a.button {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+  color: inherit;
+  text-decoration: none;
+}
+
+a.button:hover {
+  background: #eaeef2;
+}
+
+input.score {
+  width: 64px;
+}
+
+th.pick,
+td.pick {
+  width: 24px;
+}
+
+.bulk {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+}
+
+ul.plain {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+ul.plain li {
+  margin-bottom: 8px;
+}
+
+/* A label above its field */
+label.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  max-width: 800px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+textarea {
+  font: inherit;
+  padding: 6px;
+  resize: vertical;
+}
+
+/* The text of a transcription: a box that scrolls when the call is long */
+.transcript {
+  max-width: 800px;
+  max-height: 420px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+}
+
+/* "00:12  [Клиент]  text": a long phrase wraps under its own text, not under the time */
+.transcript p {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.transcript .time {
+  flex: none;
+  width: 40px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.transcript .speaker {
+  flex: none;
+  width: 88px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.transcript .speaker.client {
+  background: #fff1e5;
+  color: #953800;
+}
+
+.transcript .speaker.employee {
+  background: #ddf4ff;
+  color: #0550ae;
+}
+
+.summary {
+  max-width: 800px;
+  white-space: pre-wrap;
+}

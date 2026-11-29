@@ -1,0 +1,27 @@
+/// USER: an employee. ADMIN: also reviews calls. SYSTEM_ADMIN: also manages users and prompts; there is
+/// exactly one, made at start from SYSTEM_ADMIN_EMAIL (app/modules/data/user/service.ts), never through the API.
+enum UserRole {
+  USER
+  ADMIN
+  SYSTEM_ADMIN
+}
+
+model User {
+  id            String   @id @default(uuid())
+  name          String
+  email         String   @unique
+  role          UserRole @default(USER)
+  /// scrypt hash of the password (app/modules/data/user/password.ts), never the password itself
+  password_hash String
+  calls         Call[]   @relation("CallEmployee")
+  // Relation-only field (no column): the calls this user has taken to review.
+  callsToReview Call[]   @relation("CallReviewer")
+  // Relation-only field (no column): the call statuses this user marked REVIEWED.
+  reviews       Status[]
+  sessions      Session[]
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  // "user" is a reserved word in PostgreSQL
+  @@map("users")
+}

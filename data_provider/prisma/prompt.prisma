@@ -1,0 +1,34 @@
+/// Instructions for the analysis model, written by an admin. Its categories are what the model scores calls by.
+model Prompt {
+  id           String           @id @default(uuid())
+  name         String           @unique
+  text         String
+  /// New analyses use the default prompt. Once any prompt exists, exactly one of them is the default.
+  is_default   Boolean          @default(false)
+  /// Whether admins can choose it for an analysis. A draft (false) is seen and tried only by the system admin.
+  /// The default prompt is always published.
+  is_published Boolean          @default(true)
+  categories   PromptCategory[]
+  // Relation-only field (no column): the analyses made with this prompt.
+  analyses     Analysis[]
+  created_at   DateTime         @default(now())
+  updated_at   DateTime         @updatedAt
+
+  @@map("prompt")
+}
+
+/// One thing the model scores a call by, from 0 to 10, e.g. "Вежливость".
+model PromptCategory {
+  id          String   @id @default(uuid())
+  prompt_id   String
+  prompt      Prompt   @relation(fields: [prompt_id], references: [id], onDelete: Cascade)
+  /// Unique within its prompt
+  name        String
+  /// What the model should look at for this category
+  description String   @default("")
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  @@unique([prompt_id, name])
+  @@map("prompt_category")
+}

@@ -1,0 +1,156 @@
+# The whole system. Values in ${...} come from the env file given with --env-file:
+#   development: docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#   production:  docker compose --env-file .env.prod up -d --build
+# Only the site (web) is published on the machine; the other services are reached only inside this
+# docker network. docker-compose.dev.yml also publishes them, on 127.0.0.1, for development.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set it in the env file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in the env file}
+      POSTGRES_DB: ${POSTGRES_DB:?set it in the env file}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  s3:
+    image: pgsty/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?set it in the env file}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?set it in the env file}
+    volumes:
+      - s3_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # The queues of transcription and analysis tasks (Celery messages).
+  rabbitmq:
+    image: rabbitmq:4.2-management
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?set it in the env file}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set it in the env file}
+      # A transcription can take long; without this RabbitMQ drops a worker that holds a message for 30 minutes.
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit consumer_timeout 7200000"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  data_provider:
+    build: ./data_provider
+    environment:
+      PORT: 8030
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      S3_ENDPOINT: http://s3:9000
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET:?set it in the env file}
+      MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-100}
+      # The one system admin, made on the first start; may be removed afterwards.
+      SYSTEM_ADMIN_EMAIL: ${SYSTEM_ADMIN_EMAIL:-}
+      SYSTEM_ADMIN_PASSWORD: ${SYSTEM_ADMIN_PASSWORD:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      s3:
+        condition: service_healthy
+
+  # Takes a task id from web and puts it into the queue.
+  transcription_api:
+    build: ./transcription
+    command: python -m uvicorn orchestrator.tasks.api:app --host 0.0.0.0 --port 8003
+    environment:
+      DATA_PROVIDER_URL: http://data_provider:8030
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      data_provider:
+        condition: service_started
+
+  # Runs the queued tasks one at a time: downloads the recording, transcribes it, saves the result.
+  transcription_worker:
+    build: ./transcription
+    command: python -m celery -A orchestrator.tasks.worker:app worker --pool=solo --concurrency=1 --loglevel=INFO
+    environment:
+      DATA_PROVIDER_URL: http://data_provider:8030
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
+      STT_MODEL_SIZE: ${STT_MODEL_SIZE:?set it in the env file}
+      STT_DEVICE: cpu
+      STT_COMPUTE_TYPE: int8
+    volumes:
+      # Whisper models are downloaded on first use; the volume keeps them between restarts.
+      - whisper_models:/models
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      data_provider:
+        condition: service_started
+
+  # Takes a call from web, creates its analysis task with the chosen prompt and puts it into the queue.
+  analysis_api:
+    build: ./analysis
+    command: python -m uvicorn api:app --host 0.0.0.0 --port 8004
+    environment:
+      DATA_PROVIDER_URL: http://data_provider:8030
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      data_provider:
+        condition: service_started
+
+  # Runs the queued analyses one at a time: reads the transcription and the prompt, asks the model,
+  # saves the scores and the summary.
+  analysis_worker:
+    build: ./analysis
+    command: python -m celery -A worker:app worker --pool=solo --concurrency=1 --loglevel=INFO
+    environment:
+      DATA_PROVIDER_URL: http://data_provider:8030
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
+      # Without an address the system still starts; only analyses fail, saying the address is missing.
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-qwen3.6-35b-32k}
+      LLM_JSON_MODE: ${LLM_JSON_MODE:-false}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      data_provider:
+        condition: service_started
+
+  web:
+    build: ./web
+    environment:
+      PORT: 8040
+      DATA_PROVIDER_URL: http://data_provider:8030
+      TRANSCRIPTION_URL: http://transcription_api:8003
+      ANALYSIS_URL: http://analysis_api:8004
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+    ports:
+      - "${WEB_HOST_IP:-127.0.0.1}:${WEB_HOST_PORT:-8040}:8040"
+    depends_on:
+      - data_provider
+      - transcription_api
+      - analysis_api
+
+volumes:
+  postgres_data:
+  s3_data:
+  rabbitmq_data:
+  whisper_models:
