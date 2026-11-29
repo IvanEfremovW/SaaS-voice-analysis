@@ -20,9 +20,9 @@
 // PATCH /api/calls/reviewer  { ids, action: "take" | "release" }  -> { updated, skipped }  (admins take calls to
 //       review themselves, or give back their own; calls taken by someone else are skipped)
 //
-// An employee (USER) sees and works only with their own calls: others' are "not found". They don't see who
-// reviews a call, the admins' score and description, the rating, the transcription or the analysis, and can't
-// ask for a transcription or an analysis (403).
+// An employee (USER) sees and works only with their own calls: others' are "not found". They don't see whether
+// a call is reviewed and by whom, who has taken it to review, the admins' score and description, the rating, the
+// transcription or the analysis, and can't ask for a transcription or an analysis (403).
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';

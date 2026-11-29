@@ -73,7 +73,8 @@ export function CallPage() {
               <th>Длительность</th>
               <td>{formatDuration(call.durationSec)}</td>
             </tr>
-            {/* The rating, who reviews the call and the admins' score are for admins; an employee doesn't see them. */}
+            {/* The rating, who reviews the call, the admins' score and the status are for admins; an employee
+                doesn't see them. */}
             {admin && (
               <>
                 <tr>
@@ -98,18 +99,18 @@ export function CallPage() {
                     />
                   </td>
                 </tr>
+                <tr>
+                  <th>Статус</th>
+                  <td>
+                    <ReviewStatus
+                      call={call}
+                      error={errorOf(['REVIEWED', 'UNREVIEWED'])}
+                      disabled={navigation.state !== 'idle'}
+                    />
+                  </td>
+                </tr>
               </>
             )}
-            <tr>
-              <th>Статус</th>
-              <td>
-                <ReviewStatus
-                  call={call}
-                  error={errorOf(['REVIEWED', 'UNREVIEWED'])}
-                  disabled={navigation.state !== 'idle'}
-                />
-              </td>
-            </tr>
             <tr>
               <th>Запись</th>
               <td>
@@ -278,13 +279,13 @@ function Reviewer({ call, error, disabled }: { call: CallDetails; error: string 
   );
 }
 
-/** The status with who reviewed the call, and for an admin the button that changes it. */
+/** The status with who reviewed the call, and the button that changes it; admins only. */
 function ReviewStatus({ call, error, disabled }: { call: CallDetails; error: string | null; disabled: boolean }) {
   const me = useCurrentUser();
   const next = call.status === 'REVIEWED' ? 'UNREVIEWED' : 'REVIEWED';
   return (
     <Form method="post" className="row">
-      <StatusBadge status={call.status} />
+      {call.status && <StatusBadge status={call.status} />}
       {call.review && (
         <span className="muted">
           {call.review.reviewerName ?? 'удалённый пользователь'}, {formatDate(call.review.reviewedAt)}

@@ -14,7 +14,8 @@ export type Call = {
   /** ISO-8601 */
   startedAt: string;
   durationSec: number;
-  status: CallStatus;
+  /** Whether an admin has reviewed it. Admins only: always null for an employee. */
+  status: CallStatus | null;
   /** Who has taken the call to review; null while nobody has. Admins only: always null for an employee. */
   reviewer: { id: string; name: string } | null;
   /** The admins' own score, 0 to 10; null if nobody has scored it. Admins only: always null for an employee. */
@@ -84,7 +85,10 @@ export type AnalysisInfo = {
  * they and their runs are always null.
  */
 export type CallDetails = Call & {
-  /** Who marked the call REVIEWED, and when; null while UNREVIEWED. reviewerName is null once that user is deleted. */
+  /**
+   * Who marked the call REVIEWED, and when; null while UNREVIEWED, and always for an employee.
+   * reviewerName is null once that user is deleted.
+   */
   review: { reviewerName: string | null; reviewedAt: string } | null;
   /** Its content is at GET /api/calls/:id/recording */
   recording: FileInfo;

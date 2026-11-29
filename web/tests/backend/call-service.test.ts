@@ -450,6 +450,21 @@ describe('who reviews a call, and the admins\u2019 score', () => {
     assert.equal(list.find((call) => call.id === 'c1')?.reviewScore, 8);
   });
 
+  it('an employee doesn\'t see whether their call is reviewed, and can\'t filter by it', async () => {
+    const { calls, service } = setup();
+    calls.calls[1]!.status = { value: 'REVIEWED', reviewerId: 'u1', reviewedAt: '2026-11-04T00:00:00.000Z' };
+    const [own] = (await service.list(boris, { status: 'REVIEWED' })).calls;
+    assert.equal(calls.filters[0]?.status, undefined);
+    assert.equal(own?.status, null);
+    const details = await service.get(boris, 'c2');
+    assert.equal(details.status, null);
+    assert.equal(details.review, null);
+    // An admin sees both, and filters by status.
+    await service.list(anna, { status: 'REVIEWED' });
+    assert.equal(calls.filters[1]?.status, 'REVIEWED');
+    assert.equal((await service.get(anna, 'c2')).review?.reviewerName, 'Анна');
+  });
+
   it('an employee sees neither, and can\'t filter by reviewer', async () => {
     const { calls, service } = setup();
     Object.assign(calls.calls[1]!, { reviewerId: 'u1', reviewScore: 8 });

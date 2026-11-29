@@ -114,14 +114,17 @@ export function CallsPage() {
             <option value="OUTGOING">{DIRECTION_LABELS.OUTGOING}</option>
           </select>
         </label>
-        <label>
-          Статус
-          <select name="status" defaultValue={value('status')}>
-            <option value="">Все</option>
-            <option value="UNREVIEWED">{STATUS_LABELS.UNREVIEWED}</option>
-            <option value="REVIEWED">{STATUS_LABELS.REVIEWED}</option>
-          </select>
-        </label>
+        {/* Whether a call is reviewed is for admins; an employee doesn't see it. */}
+        {reviewer && (
+          <label>
+            Статус
+            <select name="status" defaultValue={value('status')}>
+              <option value="">Все</option>
+              <option value="UNREVIEWED">{STATUS_LABELS.UNREVIEWED}</option>
+              <option value="REVIEWED">{STATUS_LABELS.REVIEWED}</option>
+            </select>
+          </label>
+        )}
         <label>
           С
           <input type="date" name="from" defaultValue={value('from')} />
@@ -232,7 +235,7 @@ export function CallsPage() {
               <SortableTh column="durationSec">Длительность</SortableTh>
               {reviewer && <SortableTh column="rating">Рейтинг</SortableTh>}
               {reviewer && <SortableTh column="reviewScore">Оценка</SortableTh>}
-              <th>Статус</th>
+              {reviewer && <th>Статус</th>}
               {reviewer && <th>Проверяющий</th>}
             </tr>
           </thead>
@@ -266,9 +269,7 @@ export function CallsPage() {
                 {reviewer && (
                   <td>{call.reviewScore === null ? <span className="muted">—</span> : `${call.reviewScore} / 10`}</td>
                 )}
-                <td>
-                  <StatusBadge status={call.status} />
-                </td>
+                {reviewer && <td>{call.status && <StatusBadge status={call.status} />}</td>}
                 {reviewer && (
                   <td>
                     {call.reviewer ? (

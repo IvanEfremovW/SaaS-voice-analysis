@@ -54,14 +54,16 @@ export class CallService {
   /**
    * One page of the calls (50 unless asked otherwise) with the names of their employees, and how many match in all.
    * data_provider filters, sorts (newest first if no sort is given; no rating or score last) and pages them.
-   * An employee gets only their own calls, and can't sort by what they don't see (the rating, the score).
+   * An employee gets only their own calls, and can't sort or filter by what they don't see (the rating, the score,
+   * the review status).
    */
   async list(by: User, query: CallQuery = {}): Promise<CallList> {
     const admin = canReview(by);
-    const { status, direction, from, to, order, offset, limit } = query;
+    const { direction, from, to, order, offset, limit } = query;
     const userId = admin ? query.userId : by.id;
-    // Who reviews is a matter of admins; an employee's list is their own calls anyway.
+    // Who reviews and whether a call is reviewed is a matter of admins; filtering by it would tell an employee.
     const reviewerId = admin ? query.reviewerId : undefined;
+    const status = admin ? query.status : undefined;
     const sort = !admin && (query.sort === 'rating' || query.sort === 'reviewScore') ? undefined : query.sort;
 
     const [{ calls, total }, users] = await Promise.all([
@@ -92,7 +94,7 @@ export class CallService {
     const { reviewerId, reviewedAt } = call.status;
     return {
       ...toCall(call, names, canReview(by)),
-      review: reviewedAt ? { reviewerName: (reviewerId && names.get(reviewerId)) || null, reviewedAt } : null,
+      review: admin && reviewedAt ? { reviewerName: (reviewerId && names.get(reviewerId)) || null, reviewedAt } : null,
       recording: toFileInfo(recording),
       transcription: transcription &&
         transcriptionFile &&
@@ -259,8 +261,8 @@ export class CallService {
 }
 
 /**
- * names: the users' names by id, for the employee and the reviewer. forAdmin: the reviewer, the score, the
- * description and the rating are for admins only; an employee gets null for each.
+ * names: the users' names by id, for the employee and the reviewer. forAdmin: the review status, the reviewer,
+ * the score, the description and the rating are for admins only; an employee gets null for each.
  */
 function toCall(call: ProviderCall, names: Map<string, string>, forAdmin: boolean): Call {
   return {
@@ -274,7 +276,7 @@ function toCall(call: ProviderCall, names: Map<string, string>, forAdmin: boolea
     direction: call.direction,
     startedAt: call.startedAt,
     durationSec: call.durationSec,
-    status: call.status.value,
+    status: forAdmin ? call.status.value : null,
     rating: forAdmin ? call.rating : null,
   };
 }
