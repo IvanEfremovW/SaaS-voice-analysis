@@ -59,6 +59,12 @@ export class CallClient {
     await this.#dataProvider.send('PATCH', `/calls/${encodeURIComponent(callId)}/status`, { value, reviewerId });
   }
 
+  /** One status for many calls, in one write; how many were changed. */
+  async updateStatuses(callIds: string[], value: CallStatus, reviewerId?: string): Promise<number> {
+    const body = { ids: callIds, value, reviewerId };
+    return (await this.#dataProvider.send<{ updated: number }>('PATCH', '/calls/status', body)).updated;
+  }
+
   /** The newest task of this type of the call; null if there was none. */
   async lastTask(callId: string, type: ProviderTask['type']): Promise<ProviderTask | null> {
     const { tasks } = await this.#dataProvider.get<{ tasks: ProviderTask[] }>('/tasks', { callId, type });

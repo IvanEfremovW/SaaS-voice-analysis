@@ -98,6 +98,11 @@ class FakeCallClient extends CallClient {
   override async lastTask(_: string, type: ProviderTask['type']): Promise<ProviderTask | null> {
     return this.tasks[type] ?? null;
   }
+  batches: string[] = [];
+  override async updateStatuses(callIds: string[], value: CallStatus, reviewerId?: string): Promise<number> {
+    this.batches.push(`${callIds.join(',')}: ${value}${reviewerId ? ` by ${reviewerId}` : ''}`);
+    return callIds.length;
+  }
   override async updateStatus(callId: string, value: CallStatus, reviewerId?: string): Promise<void> {
     this.statuses.push(`${callId}: ${value}${reviewerId ? ` by ${reviewerId}` : ''}`);
   }
@@ -154,7 +159,7 @@ const isHttpError = (status: number) => (err: HttpError) => err.status === statu
 describe('CallService.list', () => {
   it('adds the names of the employees, newest call first', async () => {
     const { calls, service } = setup();
-    const list = await service.list({ userId: 'u1', from: '2026-11-01T00:00:00.000Z' });
+    const list = await service.list(anna, { userId: 'u1', from: '2026-11-01T00:00:00.000Z' });
 
     assert.deepEqual(calls.filters, [{ userId: 'u1', status: undefined, from: '2026-11-01T00:00:00.000Z', to: undefined }]);
     assert.deepEqual(
@@ -180,13 +185,13 @@ describe('CallService.list', () => {
 
   it('filters by direction and sorts by the given column', async () => {
     const { service } = setup();
-    const incoming = await service.list({ direction: 'INCOMING', sort: 'durationSec', order: 'asc' });
+    const incoming = await service.list(anna, { direction: 'INCOMING', sort: 'durationSec', order: 'asc' });
     assert.deepEqual(
       incoming.map((call) => call.id),
       ['c3', 'c1'],
     );
 
-    const byName = await service.list({ sort: 'userName', order: 'desc' });
+    const byName = await service.list(anna, { sort: 'userName', order: 'desc' });
     assert.deepEqual(
       byName.map((call) => call.userName),
       ['Борис', 'Анна', '—'],
@@ -195,13 +200,13 @@ describe('CallService.list', () => {
 
   it('sorts by rating with the calls without one last, whichever the order', async () => {
     const { service } = setup();
-    assert.deepEqual((await service.list({ sort: 'rating', order: 'desc' })).map((call) => call.id), ['c3', 'c1', 'c2']);
-    assert.deepEqual((await service.list({ sort: 'rating', order: 'asc' })).map((call) => call.id), ['c1', 'c3', 'c2']);
+    assert.deepEqual((await service.list(anna, { sort: 'rating', order: 'desc' })).map((call) => call.id), ['c3', 'c1', 'c2']);
+    assert.deepEqual((await service.list(anna, { sort: 'rating', order: 'asc' })).map((call) => call.id), ['c1', 'c3', 'c2']);
   });
 
   it('leaves the status filter to data_provider', async () => {
     const { calls, service } = setup();
-    await service.list({ status: 'REVIEWED' });
+    await service.list(anna, { status: 'REVIEWED' });
     assert.equal(calls.filters[0]?.status, 'REVIEWED');
   });
 
@@ -209,7 +214,7 @@ describe('CallService.list', () => {
     const { service } = setup();
     const invalid = [{ sort: 'fileId' }, { sort: 'direction' }, { sort: 'status' }, { order: 'up' }, { direction: 'SIDEWAYS' }, { status: 'DONE' }];
     for (const query of invalid) {
-      await assert.rejects(service.list(query as never), isHttpError(400));
+      await assert.rejects(service.list(anna, query as never), isHttpError(400));
     }
   });
 });
@@ -217,7 +222,7 @@ describe('CallService.list', () => {
 describe('CallService.get', () => {
   it('gives the call with its recording, transcription and their latest runs', async () => {
     const { calls, service } = setup();
-    const call = await service.get('c1');
+    const call = await service.get(anna, 'c1');
     assert.equal(call.userName, 'Анна');
     assert.deepEqual(call.recording, { name: 'f1.wav', sizeBytes: 100 });
     assert.deepEqual(call.transcription, {
@@ -236,7 +241,7 @@ describe('CallService.get', () => {
     calls.transcription = null;
     const task = providerTask({});
     calls.tasks = { TRANSCRIPTION: task, ANALYSIS: providerTask({ type: 'ANALYSIS', status: 'RUNNING', error: null }) };
-    const next = await service.get('c1');
+    const next = await service.get(anna, 'c1');
     assert.equal(next.transcription, null);
     assert.deepEqual(next.transcriptionTask, {
       status: 'FAILED',
@@ -251,9 +256,9 @@ describe('CallService.get', () => {
   it('gives the whole text as one line when the transcription has no phrases', async () => {
     const { calls, service } = setup();
     calls.document = { text: ' Только текст. ' };
-    assert.deepEqual((await service.get('c1')).transcription?.lines, [{ start: null, text: 'Только текст.' }]);
+    assert.deepEqual((await service.get(anna, 'c1')).transcription?.lines, [{ start: null, text: 'Только текст.' }]);
     calls.document = {};
-    assert.deepEqual((await service.get('c1')).transcription?.lines, []);
+    assert.deepEqual((await service.get(anna, 'c1')).transcription?.lines, []);
   });
 
   it('gives the analysis with the name of its prompt and a comment for every score', async () => {
@@ -267,7 +272,7 @@ describe('CallService.get', () => {
       summary: 'Клиента записали на замер.',
       createdAt: '2026-11-05T00:00:00.000Z',
     };
-    assert.deepEqual((await service.get('c1')).analysis, {
+    assert.deepEqual((await service.get(anna, 'c1')).analysis, {
       rating: 0.7,
       scores: [
         { category: 'Приветствие', score: 10, comment: 'Поздоровалась' },
@@ -279,24 +284,24 @@ describe('CallService.get', () => {
     });
 
     calls.analysis = { ...calls.analysis, promptId: null };
-    assert.equal((await service.get('c1')).analysis?.promptName, null);
+    assert.equal((await service.get(anna, 'c1')).analysis?.promptName, null);
   });
 
   it('gives who reviewed the call and when', async () => {
     const { calls, service } = setup();
     calls.calls[0]!.status = { value: 'REVIEWED', reviewerId: 'u2', reviewedAt: '2026-11-06T00:00:00.000Z' };
-    assert.deepEqual((await service.get('c1')).review, { reviewerName: 'Борис', reviewedAt: '2026-11-06T00:00:00.000Z' });
+    assert.deepEqual((await service.get(anna, 'c1')).review, { reviewerName: 'Борис', reviewedAt: '2026-11-06T00:00:00.000Z' });
 
     calls.calls[0]!.status = { value: 'REVIEWED', reviewerId: null, reviewedAt: '2026-11-06T00:00:00.000Z' };
-    assert.deepEqual((await service.get('c1')).review, { reviewerName: null, reviewedAt: '2026-11-06T00:00:00.000Z' });
+    assert.deepEqual((await service.get(anna, 'c1')).review, { reviewerName: null, reviewedAt: '2026-11-06T00:00:00.000Z' });
   });
 });
 
 describe('CallService requests', () => {
   it('only asks the modules, which create the tasks themselves', async () => {
     const { transcription, analysis, service } = setup();
-    await service.requestTranscription('c1');
-    await service.requestAnalysis('c2');
+    await service.requestTranscription(anna, 'c1');
+    await service.requestAnalysis(anna, 'c2');
     assert.deepEqual(transcription.requested, ['c1']);
     assert.deepEqual(analysis.requested, ['c2']);
   });
@@ -304,13 +309,13 @@ describe('CallService requests', () => {
   it('passes on why a module refused', async () => {
     const { analysis, service } = setup();
     analysis.failure = new HttpError(409, 'У звонка c1 нет транскрибации для анализа');
-    await assert.rejects(service.requestAnalysis('c1'), isHttpError(409));
+    await assert.rejects(service.requestAnalysis(anna, 'c1'), isHttpError(409));
   });
 
   it('refuses to download a transcription the call does not have', async () => {
     const { calls, service } = setup();
     calls.transcription = null;
-    await assert.rejects(service.downloadTranscription('c1'), isHttpError(404));
+    await assert.rejects(service.downloadTranscription(anna, 'c1'), isHttpError(404));
   });
 });
 
@@ -333,5 +338,48 @@ describe('CallService.setStatus', () => {
     await assert.rejects(service.setStatus(boris, 'c1', 'REVIEWED'), isHttpError(403));
     await assert.rejects(service.setStatus(anna, 'c1', 'DONE' as CallStatus), isHttpError(400));
     assert.deepEqual(calls.statuses, []);
+  });
+});
+
+describe('an employee and their calls', () => {
+  // Борис (u2) is an employee: he has c2; c1 is Анна's.
+  it('sees only their own calls, whatever the filter asks', async () => {
+    const { calls, service } = setup();
+    await service.list(boris, { userId: 'u1' });
+    assert.equal(calls.filters[0]?.userId, 'u2');
+  });
+
+  it('gets "not found" for another one\'s call, and can\'t work with it', async () => {
+    const { transcription, service } = setup();
+    const notFound = isHttpError(404);
+    await assert.rejects(service.get(boris, 'c1'), notFound);
+    await assert.rejects(service.downloadRecording(boris, 'c1'), notFound);
+    await assert.rejects(service.downloadTranscription(boris, 'c1'), notFound);
+    await assert.rejects(service.requestTranscription(boris, 'c1'), notFound);
+    await assert.rejects(service.requestAnalysis(boris, 'c1'), notFound);
+    assert.deepEqual(transcription.requested, []);
+
+    assert.equal((await service.get(boris, 'c2')).id, 'c2');
+    await service.requestTranscription(boris, 'c2');
+    assert.deepEqual(transcription.requested, ['c2']);
+  });
+});
+
+describe('CallService.setStatuses', () => {
+  it('gives many calls one status in one request, with the admin as the reviewer', async () => {
+    const { calls, service } = setup();
+    assert.equal(await service.setStatuses(anna, { ids: ['c1', 'c2'], status: 'REVIEWED' }), 2);
+    assert.equal(await service.setStatuses(anna, { ids: ['c3'], status: 'UNREVIEWED' }), 1);
+    assert.deepEqual(calls.batches, ['c1,c2: REVIEWED by u1', 'c3: UNREVIEWED']);
+  });
+
+  it('refuses an employee, no calls, too many, or an unknown status', async () => {
+    const { calls, service } = setup();
+    await assert.rejects(service.setStatuses(boris, { ids: ['c2'], status: 'REVIEWED' }), isHttpError(403));
+    const many = Array.from({ length: 1001 }, (_, i) => `c${i}`);
+    for (const input of [{ ids: [], status: 'REVIEWED' }, { ids: many, status: 'REVIEWED' }, { ids: 'c1', status: 'REVIEWED' }, { ids: ['c1'], status: 'DONE' }]) {
+      await assert.rejects(service.setStatuses(anna, input), isHttpError(400));
+    }
+    assert.deepEqual(calls.batches, []);
   });
 });

@@ -25,6 +25,8 @@ import type { ProviderAnalysis, ProviderCall, ProviderFile, ProviderTask, Provid
 const SORTS: CallSort[] = ['startedAt', 'userName', 'clientPhone', 'durationSec', 'rating'];
 const DIRECTIONS: CallDirection[] = ['INCOMING', 'OUTGOING'];
 const STATUSES: CallStatus[] = ['UNREVIEWED', 'REVIEWED'];
+// Most calls whose status one request changes (data_provider's limit too).
+const MAX_BATCH = 1000;
 
 export class CallService {
   #calls: CallClient;
@@ -49,9 +51,11 @@ export class CallService {
 
   /**
    * Calls with the names of their employees, filtered and sorted (newest first if no sort is given).
-   * Calls without a rating come last, whichever the order.
+   * Calls without a rating come last, whichever the order. An employee gets only their own calls.
    */
-  async list({ userId, direction, status, from, to, sort = 'startedAt', order = 'desc' }: CallQuery = {}): Promise<Call[]> {
+  async list(by: User, query: CallQuery = {}): Promise<Call[]> {
+    const { direction, status, from, to, sort = 'startedAt', order = 'desc' } = query;
+    const userId = canReview(by) ? query.userId : by.id;
     if (direction !== undefined && !DIRECTIONS.includes(direction)) {
       throw new HttpError(400, `Поле "direction" должно быть одним из: ${DIRECTIONS.join(', ')}`);
     }
@@ -76,8 +80,8 @@ export class CallService {
   }
 
   /** The call with its employee, review, recording, and its transcription and analysis with their latest runs. */
-  async get(id: string): Promise<CallDetails> {
-    const call = await this.#calls.get(id);
+  async get(by: User, id: string): Promise<CallDetails> {
+    const call = await this.#visible(by, id);
     const [users, recording, transcription, transcriptionTask, analysis, analysisTask] = await Promise.all([
       this.#users.list(),
       this.#calls.getFile(call.fileId),
@@ -108,23 +112,26 @@ export class CallService {
     };
   }
 
-  async downloadRecording(id: string): Promise<Response> {
-    return this.#calls.downloadFile((await this.#calls.get(id)).fileId);
+  async downloadRecording(by: User, id: string): Promise<Response> {
+    return this.#calls.downloadFile((await this.#visible(by, id)).fileId);
   }
 
-  async downloadTranscription(id: string): Promise<Response> {
+  async downloadTranscription(by: User, id: string): Promise<Response> {
+    await this.#visible(by, id);
     const transcription = await this.#calls.findTranscription(id);
     if (!transcription) throw new HttpError(404, `У звонка ${id} нет транскрибации`);
     return this.#calls.downloadFile(transcription.fileId);
   }
 
   /** The transcription module creates the task and runs it; the page then follows it through get(). */
-  async requestTranscription(id: string): Promise<void> {
+  async requestTranscription(by: User, id: string): Promise<void> {
+    await this.#visible(by, id);
     await this.#transcription.request(id);
   }
 
   /** Same for the analysis, made with the default prompt. */
-  async requestAnalysis(id: string): Promise<void> {
+  async requestAnalysis(by: User, id: string): Promise<void> {
+    await this.#visible(by, id);
     await this.#analysis.request(id);
   }
 
@@ -133,6 +140,26 @@ export class CallService {
     if (!canReview(by)) throw new HttpError(403, 'Отмечать звонки проверенными может только администратор');
     if (!STATUSES.includes(status)) throw new HttpError(400, `Поле "status" должно быть одним из: ${STATUSES.join(', ')}`);
     await this.#calls.updateStatus(id, status, status === 'REVIEWED' ? by.id : undefined);
+  }
+
+  /** The same status for many calls at once (all or none); how many were changed. */
+  async setStatuses(by: User, input: { ids?: unknown; status?: unknown }): Promise<number> {
+    if (!canReview(by)) throw new HttpError(403, 'Отмечать звонки проверенными может только администратор');
+    const { ids, status } = input ?? {};
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_BATCH || !ids.every((id) => typeof id === 'string' && id)) {
+      throw new HttpError(400, `Выберите от 1 до ${MAX_BATCH} звонков`);
+    }
+    if (!STATUSES.includes(status as CallStatus)) {
+      throw new HttpError(400, `Поле "status" должно быть одним из: ${STATUSES.join(', ')}`);
+    }
+    return this.#calls.updateStatuses(ids, status as CallStatus, status === 'REVIEWED' ? by.id : undefined);
+  }
+
+  /** An employee sees only their own calls; another one's is "not found", as if it didn't exist. */
+  async #visible(by: User, id: string): Promise<ProviderCall> {
+    const call = await this.#calls.get(id);
+    if (!canReview(by) && call.userId !== by.id) throw new HttpError(404, `Звонок ${id} не найден`);
+    return call;
   }
 
   async #toAnalysisInfo(analysis: ProviderAnalysis): Promise<AnalysisInfo> {

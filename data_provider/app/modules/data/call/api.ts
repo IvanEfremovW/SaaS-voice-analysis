@@ -5,6 +5,7 @@
 // GET    /calls/:id/recording                                -> the recording
 // PUT    /calls/:id/recording?name=   body: the new recording -> { call }  (transcription and analysis removed)
 // PATCH  /calls/:id/status   { value, reviewerId? }          -> { status }
+// PATCH  /calls/status   { ids, value, reviewerId? }         -> { updated }  (one write for up to 1000 calls)
 // DELETE /calls/:id                                          -> 204 (with everything that belongs to it)
 //
 // status: UNREVIEWED (a new call) or REVIEWED, with reviewerId of the admin who checked it.
@@ -63,6 +64,12 @@ const routes: Route[] = [
     method: 'GET',
     pattern: /^\/calls\/([^/]+)$/,
     handler: async (_, res, __, id) => sendJson(res, 200, { call: await callService.get(id) }),
+  },
+  // Before PATCH /calls/:id, which "/calls/status" would match too.
+  {
+    method: 'PATCH',
+    pattern: /^\/calls\/status$/,
+    handler: async (req, res) => sendJson(res, 200, { updated: await callService.updateStatuses(await readJson(req)) }),
   },
   {
     method: 'PATCH',

@@ -39,6 +39,19 @@ export class StatusRepository {
     }
   }
 
+  /** Changes the statuses of these calls in one write; ids of calls that don't exist are skipped. */
+  async updateForCalls(callIds: string[], change: StatusChange): Promise<number> {
+    try {
+      const { count } = await this.#db.status.updateMany({
+        where: { call: { is: { id: { in: callIds } } } },
+        data: toColumns(change),
+      });
+      return count;
+    } catch (err) {
+      throw translate(err, change);
+    }
+  }
+
   /** False if there is no such status. */
   async delete(id: string): Promise<boolean> {
     try {

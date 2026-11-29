@@ -30,6 +30,11 @@ export class StatusService {
     return (await this.#statuses.update(id, toChange(input))) ?? notFound(id);
   }
 
+  /** The same change for the statuses of many calls at once (all or none); how many were changed. */
+  async updateForCalls(callIds: string[], input: UpdateStatusInput): Promise<number> {
+    return this.#statuses.updateForCalls(callIds, toChange(input));
+  }
+
   async delete(id: string): Promise<void> {
     if (!(await this.#statuses.delete(id))) notFound(id);
   }

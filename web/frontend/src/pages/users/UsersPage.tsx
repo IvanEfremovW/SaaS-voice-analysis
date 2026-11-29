@@ -1,6 +1,6 @@
 import { Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
 import { useCurrentUser } from '#frontend/currentUser.ts';
-import { ROLE_LABELS, formatDate } from '#frontend/format.ts';
+import { ROLE_LABELS } from '#frontend/format.ts';
 import type { UsersIntent, usersAction, usersLoader } from './route.ts';
 
 const PASSWORD_MIN = 8;
@@ -33,7 +33,7 @@ export function UsersPage() {
         </thead>
         <tbody>
           {users.map((user) => {
-            const userCalls = calls.filter((call) => call.userId === user.id);
+            const userCalls = calls.filter((call) => call.userId === user.id).length;
             const password = outcome(['setPassword'], user.id);
             const removed = outcome(['delete'], user.id);
             return (
@@ -42,20 +42,11 @@ export function UsersPage() {
                 <td>{user.email}</td>
                 <td>{ROLE_LABELS[user.role]}</td>
                 <td>
-                  {userCalls.length === 0 ? (
+                  {/* Only the number: the calls themselves open in the calls list, filtered by this user. */}
+                  {userCalls === 0 ? (
                     <span className="muted">нет</span>
                   ) : (
-                    // <details> opens and closes by itself, no state needed.
-                    <details>
-                      <summary>Звонков: {userCalls.length}</summary>
-                      <ul>
-                        {userCalls.map((call) => (
-                          <li key={call.id}>
-                            <Link to={`/call/${call.id}`}>{formatDate(call.startedAt)}</Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
+                    <Link to={`/calls?userId=${encodeURIComponent(user.id)}`}>Звонков: {userCalls}</Link>
                   )}
                 </td>
                 <td>
