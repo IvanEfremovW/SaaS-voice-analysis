@@ -55,7 +55,7 @@ class FakeTasks extends TaskRepository {
 class FakeCalls extends CallService {
   statuses: string[] = [];
   constructor() {
-    super({} as never, {} as never, {} as never, {} as never);
+    super({} as never, {} as never, {} as never, {} as never, {} as never);
   }
   override async get(id: string): Promise<Call> {
     if (id !== 'c1') throw new CallError(404, `Call ${id} not found`);

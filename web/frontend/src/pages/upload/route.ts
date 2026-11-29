@@ -32,7 +32,6 @@ export async function uploadAction({ request }: ActionFunctionArgs) {
         clientPhone: field('clientPhone'),
         direction: field('direction'),
         startedAt: startedAt.toISOString(),
-        durationSec: field('durationSec'),
         name: recording.name,
       },
       recording,

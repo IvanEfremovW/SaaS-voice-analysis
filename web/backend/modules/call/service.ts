@@ -5,7 +5,7 @@ import { analysisModule, transcriptionModule } from '#backend/infrastructure/pro
 import type { ProcessingModule } from '#backend/infrastructure/processing.ts';
 import { PromptClient } from '#backend/modules/prompt/client.ts';
 import type { User } from '#backend/modules/user/entity.ts';
-import { canReview } from '#backend/modules/user/roles.ts';
+import { canReview, checkSystemAdmin } from '#backend/modules/user/roles.ts';
 import { userService } from '#backend/modules/user/service.ts';
 import type { UserService } from '#backend/modules/user/service.ts';
 import { CallClient } from './client.ts';
@@ -17,6 +17,7 @@ import type {
   CallList,
   CallQuery,
   CallStatus,
+  DeleteResult,
   FileInfo,
   NewCallQuery,
   ReviewerResult,
@@ -145,8 +146,8 @@ export class CallService {
    */
   async create(by: User, query: NewCallQuery, recording: RawBody): Promise<Call> {
     if (!canReview(by)) throw new HttpError(403, 'Загружать звонки может только администратор');
-    const { userId, clientPhone, direction, startedAt, durationSec, name } = query;
-    const fields = Object.entries({ userId, clientPhone, direction, startedAt, durationSec, name }).filter(([, value]) => value);
+    const { userId, clientPhone, direction, startedAt, name } = query;
+    const fields = Object.entries({ userId, clientPhone, direction, startedAt, name }).filter(([, value]) => value);
     const call = await this.#calls.create(Object.fromEntries(fields) as NewCallQuery, recording);
     const names = new Map((await this.#users.list()).map((user) => [user.id, user.name]));
     return toCall(call, names, true);
@@ -202,6 +203,35 @@ export class CallService {
       throw new HttpError(400, `Поле "status" должно быть одним из: ${STATUSES.join(', ')}`);
     }
     return this.#calls.updateStatuses(ids, status as CallStatus, status === 'REVIEWED' ? by.id : undefined);
+  }
+
+  /** Only the system admin deletes a call, for good: with its recording, transcription and analysis. */
+  async delete(by: User, id: string): Promise<void> {
+    checkSystemAdmin(by, 'Удалять звонки может только системный администратор');
+    await this.#calls.delete(id);
+  }
+
+  /**
+   * Deletes the chosen calls one by one. A call being transcribed or analysed right now (409), or already
+   * deleted by someone else (404), is skipped; the rest go on.
+   */
+  async deleteMany(by: User, input: { ids?: unknown }): Promise<DeleteResult> {
+    checkSystemAdmin(by, 'Удалять звонки может только системный администратор');
+    const { ids } = input ?? {};
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_BATCH || !ids.every((id) => typeof id === 'string' && id)) {
+      throw new HttpError(400, `Выберите от 1 до ${MAX_BATCH} звонков`);
+    }
+    const result: DeleteResult = { deleted: 0, skipped: 0 };
+    for (const id of new Set(ids as string[])) {
+      try {
+        await this.#calls.delete(id);
+        result.deleted++;
+      } catch (err) {
+        if (!(err instanceof HttpError && (err.status === 409 || err.status === 404))) throw err;
+        result.skipped++;
+      }
+    }
+    return result;
   }
 
   /** An employee sees only their own calls; another one's is "not found", as if it didn't exist. */

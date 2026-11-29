@@ -26,7 +26,7 @@ describe('paging', () => {
   });
 
   it('the calls list refuses a bad page, sort, order or direction before reading anything', async () => {
-    const service = new CallService({} as never, {} as never, {} as never, {} as never);
+    const service = new CallService({} as never, {} as never, {} as never, {} as never, {} as never);
     const invalid = [{ limit: 500 }, { offset: -5 }, { sort: 'fileId' }, { order: 'up' }, { direction: 'SIDEWAYS' }];
     for (const filter of invalid) {
       await assert.rejects(service.list(filter as never), (err: unknown) => err instanceof CallError && err.status === 400);

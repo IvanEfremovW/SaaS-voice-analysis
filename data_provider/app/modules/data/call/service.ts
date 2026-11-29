@@ -1,4 +1,5 @@
 import { database } from '#app/infrastructure/database.ts';
+import { audioDuration } from '#app/modules/data/file/duration.ts';
 import type { FileContent } from '#app/modules/data/file/entity.ts';
 import { fileService } from '#app/modules/data/file/service.ts';
 import type { FileService } from '#app/modules/data/file/service.ts';
@@ -6,6 +7,7 @@ import { CALL_STATUSES } from '#app/modules/data/status/entity.ts';
 import type { Status, UpdateStatusInput } from '#app/modules/data/status/entity.ts';
 import { statusService } from '#app/modules/data/status/service.ts';
 import type { StatusService } from '#app/modules/data/status/service.ts';
+import { TaskRepository } from '#app/modules/data/task/repository.ts';
 import { transcriptionService } from '#app/modules/data/transcription/service.ts';
 import type { TranscriptionService } from '#app/modules/data/transcription/service.ts';
 import { checkPage } from '#app/infrastructure/page.ts';
@@ -31,20 +33,32 @@ export class CallService {
   #files: FileService;
   #statuses: StatusService;
   #transcriptions: TranscriptionService;
+  // Not the task service: it uses this service, so it would be a cycle.
+  #tasks: Pick<TaskRepository, 'findUnfinished'>;
 
-  constructor(calls: CallRepository, files: FileService, statuses: StatusService, transcriptions: TranscriptionService) {
+  constructor(
+    calls: CallRepository,
+    files: FileService,
+    statuses: StatusService,
+    transcriptions: TranscriptionService,
+    tasks: Pick<TaskRepository, 'findUnfinished'>,
+  ) {
     this.#calls = calls;
     this.#files = files;
     this.#statuses = statuses;
     this.#transcriptions = transcriptions;
+    this.#tasks = tasks;
   }
 
-  /** Uploads the recording (with the file module's validation), then saves the call as UNREVIEWED. */
+  /**
+   * Uploads the recording (with the file module's validation), then saves the call as UNREVIEWED.
+   * Its length is read from the recording.
+   */
   async create({ recording, ...metadata }: CreateCallInput): Promise<Call> {
-    const checked = validate(metadata, true) as CallMetadata;
+    const checked = validate(metadata, true) as Omit<CallMetadata, 'durationSec'>;
     const file = await this.#uploadRecording(recording);
     try {
-      return await this.#calls.create(checked, file.id);
+      return await this.#calls.create({ ...checked, durationSec: lengthOf(recording) }, file.id);
     } catch (err) {
       await this.#files.delete(file.id).catch(() => {});
       throw err;
@@ -99,7 +113,7 @@ export class CallService {
     const call = await this.get(id);
     const file = await this.#uploadRecording(recording);
     try {
-      await this.#calls.update(id, {}, file.id);
+      await this.#calls.update(id, { durationSec: lengthOf(recording) }, file.id);
     } catch (err) {
       await this.#files.delete(file.id).catch(() => {});
       throw err;
@@ -141,8 +155,13 @@ export class CallService {
   }
 
   /** Deletes the call with everything that belongs to it: transcription, analysis, tasks, status and recording. */
+  /** With its recording, transcription, analysis and tasks; not while a worker is processing it. */
   async delete(id: string): Promise<void> {
     const call = await this.get(id);
+    // The worker would fail to save its result, and the call would vanish under it.
+    if (await this.#tasks.findUnfinished(id)) {
+      throw new CallError(409, 'Звонок нельзя удалить, пока идёт его транскрибация или анализ');
+    }
     await this.#deleteTranscription(id);
     if (!(await this.#calls.delete(id))) notFound(id);
     await this.#files.delete(call.fileId).catch((err) => console.error(`Запись ${call.fileId} не удалена:`, err));
@@ -158,6 +177,13 @@ export class CallService {
       await this.#transcriptions.delete(transcription.id);
     }
   }
+}
+
+/** Whole seconds of the recording, read from the file; the file module has already checked its format. */
+function lengthOf({ data }: Recording): number {
+  const seconds = audioDuration(data);
+  if (seconds === null) throw new CallError(400, 'Не удалось определить длительность записи: файл повреждён или обрезан');
+  return Math.round(seconds);
 }
 
 function checkIds(ids: unknown): asserts ids is string[] {
@@ -194,12 +220,6 @@ function validate(input: UpdateCallInput, isCreate: boolean): UpdateCallInput {
     }
     result.startedAt = input.startedAt;
   }
-  if (required('durationSec')) {
-    if (!Number.isInteger(input.durationSec) || (input.durationSec as number) < 0) {
-      throw new CallError(400, 'Поле "durationSec" должно быть целым числом секунд');
-    }
-    result.durationSec = input.durationSec as number;
-  }
   if (!isCreate && input.reviewScore !== undefined) {
     const score = input.reviewScore;
     if (score !== null && (!Number.isInteger(score) || score < 0 || score > 10)) {
@@ -226,4 +246,10 @@ function notFound(id: string): never {
   throw new CallError(404, `Звонок ${id} не найден`);
 }
 
-export const callService = new CallService(new CallRepository(database), fileService, statusService, transcriptionService);
+export const callService = new CallService(
+  new CallRepository(database),
+  fileService,
+  statusService,
+  transcriptionService,
+  new TaskRepository(database),
+);

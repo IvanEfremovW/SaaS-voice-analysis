@@ -4,7 +4,7 @@ import { Form, Link, useActionData, useLoaderData, useNavigation, useSearchParam
 import type { CallSort, CallStatus } from '#backend/modules/call/entity.ts';
 import { Pager } from '#frontend/components/Pager.tsx';
 import { StatusBadge } from '#frontend/components/StatusBadge.tsx';
-import { canReview, useCurrentUser } from '#frontend/currentUser.ts';
+import { canReview, isSystemAdmin, useCurrentUser } from '#frontend/currentUser.ts';
 import type { User } from '#backend/modules/user/entity.ts';
 import { DIRECTION_LABELS, STATUS_LABELS, formatDate, formatDuration, formatRating } from '#frontend/format.ts';
 import type { BulkIntent, callsAction, callsLoader } from './route.ts';
@@ -12,6 +12,8 @@ import type { BulkIntent, callsAction, callsLoader } from './route.ts';
 /** What happened to the chosen calls, in words. */
 function outcome({ intent, updated, skipped }: { intent: BulkIntent; updated: number; skipped: number }): string {
   if (intent === 'status') return `Статус изменён у звонков: ${updated}`;
+  if (intent === 'delete')
+    return `Удалено звонков: ${updated}${skipped ? `, пропущено (идёт транскрибация или анализ): ${skipped}` : ''}`;
   if (intent === 'take')
     return `Взято на проверку: ${updated}${skipped ? `, пропущено (у другого проверяющего): ${skipped}` : ''}`;
   return `Снято с вас: ${updated}${skipped ? `, пропущено (не ваши): ${skipped}` : ''}`;
@@ -141,8 +143,13 @@ export function CallsPage() {
           method="post"
           className="row bulk"
           onSubmit={(event) => {
-            // Only the status change asks first; taking calls or giving them back is easy to undo.
+            // The status change and deletion ask first; taking calls or giving them back is easy to undo.
             const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+            if (submitter?.value === 'delete') {
+              const question = `Удалить выбранные звонки (${chosen.length}) вместе с записями, транскрибациями и анализами? Это нельзя отменить.`;
+              if (!confirm(question)) event.preventDefault();
+              return;
+            }
             if (submitter?.value !== 'status') return;
             const status = new FormData(event.currentTarget).get('status') as CallStatus;
             if (!confirm(`Изменить статус выбранных звонков (${chosen.length}) на «${STATUS_LABELS[status]}»?`)) {
@@ -183,6 +190,20 @@ export function CallsPage() {
           >
             Снять с себя
           </button>
+          {isSystemAdmin(me) && (
+            <>
+              <span className="muted">·</span>
+              <button
+                type="submit"
+                name="intent"
+                value="delete"
+                className="danger"
+                disabled={chosen.length === 0 || navigation.state !== 'idle'}
+              >
+                Удалить
+              </button>
+            </>
+          )}
           {result?.error && <span className="error">{result.error}</span>}
           {result && !result.error && <span className="muted">{outcome(result)}</span>}
         </Form>

@@ -1,5 +1,5 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs, RouteObject } from 'react-router';
-import type { CallList, CallSort, ReviewerAction, ReviewerResult } from '#backend/modules/call/entity.ts';
+import type { CallList, CallSort, DeleteResult, ReviewerAction, ReviewerResult } from '#backend/modules/call/entity.ts';
 import { pageFromUrl, pageQuery } from '#frontend/components/Pager.tsx';
 import type { User } from '#backend/modules/user/entity.ts';
 import { HttpError, api } from '#frontend/api.ts';
@@ -47,11 +47,11 @@ function startOfDay(date: string, days: number): string {
 }
 
 /** What the bar above the list does with the chosen calls; its pressed button says which. */
-export type BulkIntent = 'status' | ReviewerAction;
+export type BulkIntent = 'status' | ReviewerAction | 'delete';
 
 /**
- * Runs when the bar above the list is sent: one status for all the chosen calls, or the admin takes them to review
- * (or gives back their own). Then the list reloads.
+ * Runs when the bar above the list is sent: one status for all the chosen calls, the admin takes them to review
+ * (or gives back their own), or the system admin deletes them. Then the list reloads.
  */
 export async function callsAction({ request }: ActionFunctionArgs) {
   const form = await request.formData();
@@ -61,6 +61,10 @@ export async function callsAction({ request }: ActionFunctionArgs) {
     if (intent === 'status') {
       const { updated } = await api.patch<{ updated: number }>('/calls/status', { ids, status: form.get('status') });
       return { intent, updated, skipped: 0, error: null };
+    }
+    if (intent === 'delete') {
+      const { deleted, skipped } = await api.delete<DeleteResult>('/calls', { ids });
+      return { intent, updated: deleted, skipped, error: null };
     }
     const { updated, skipped } = await api.patch<ReviewerResult>('/calls/reviewer', { ids, action: intent });
     return { intent, updated, skipped, error: null };

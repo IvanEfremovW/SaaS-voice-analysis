@@ -105,8 +105,7 @@ export type NewCallQuery = {
   direction?: string;
   /** ISO-8601 */
   startedAt?: string;
-  durationSec?: string;
-  /** The recording's file name */
+  /** The recording's file name (its length data_provider reads from the recording itself) */
   name?: string;
 };
 
@@ -115,6 +114,9 @@ export type ReviewerAction = 'take' | 'release';
 
 /** How many of the chosen calls changed, and how many were left: taken by someone else, or not one's own. */
 export type ReviewerResult = { updated: number; skipped: number };
+
+/** How many of the chosen calls were deleted, and how many were left: being processed right now, or already gone. */
+export type DeleteResult = { deleted: number; skipped: number };
 
 /** The columns the list can be sorted by; direction and status are filters instead. */
 export type CallSort = 'startedAt' | 'userName' | 'clientPhone' | 'durationSec' | 'rating' | 'reviewScore';

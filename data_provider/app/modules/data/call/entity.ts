@@ -33,6 +33,7 @@ export type CallMetadata = {
   direction: CallDirection;
   /** ISO-8601 */
   startedAt: string;
+  /** Read from the recording itself (file/duration.ts), never given in a request */
   durationSec: number;
 };
 
@@ -42,7 +43,7 @@ export type Recording = {
   data: Buffer;
 };
 
-export type CreateCallInput = CallMetadata & { recording: Recording };
+export type CreateCallInput = Omit<CallMetadata, 'durationSec'> & { recording: Recording };
 
 /** reviewScore: 0 to 10, or null to clear it. description: text, or null (or "") to clear it. */
 export type UpdateCallInput = Partial<CallMetadata> & { reviewScore?: number | null; description?: string | null };

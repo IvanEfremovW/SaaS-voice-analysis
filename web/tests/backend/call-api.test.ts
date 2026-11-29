@@ -129,6 +129,20 @@ describe('call routes', () => {
     assert.deepEqual(received, { query: { userId: 'u2', name: 'call.wav' }, body: 'RIFFdata', contentType: 'audio/wav' });
   });
 
+  it('DELETE /api/calls/:id and /api/calls delete as the current user', async () => {
+    const remove = mock.method(callService, 'delete', async () => {});
+    const removeMany = mock.method(callService, 'deleteMany', async () => ({ deleted: 1, skipped: 1 }));
+
+    const one = await fetch(`${base}/api/calls/c1`, { method: 'DELETE' });
+    assert.equal(one.status, 204);
+    assert.deepEqual(remove.mock.calls[0]?.arguments, [anna, 'c1']);
+
+    const body = { ids: ['c1', 'c2'] };
+    const many = await fetch(`${base}/api/calls`, { method: 'DELETE', body: JSON.stringify(body) });
+    assert.deepEqual(await many.json(), { deleted: 1, skipped: 1 });
+    assert.deepEqual(removeMany.mock.calls[0]?.arguments, [anna, body]);
+  });
+
   it('leaves other routes to the caller', async () => {
     await fetch(`${base}/api/users`);
     assert.equal(handled, false);

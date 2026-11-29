@@ -2,8 +2,12 @@
 //       one page (0 and 50 if not given), sorted and paged by data_provider
 //       reviewerId: calls taken by this admin to review, or "none" for the ones nobody has taken
 //       sort: startedAt (default), userName, clientPhone, durationSec or rating (calls without one go last)
-// POST  /api/calls?userId=&clientPhone=&direction=&startedAt=&durationSec=&name=   body: the recording
-//       -> 201 { call }  (admins; the recording is streamed on to data_provider, which checks it)
+// POST  /api/calls?userId=&clientPhone=&direction=&startedAt=&name=   body: the recording
+//       -> 201 { call }  (admins; the recording is streamed on to data_provider, which checks it and reads
+//       its length)
+// DELETE /api/calls/:id                 -> 204  (the system admin; with its recording, transcription and analysis;
+//       409 while it is being transcribed or analysed)
+// DELETE /api/calls  { ids }            -> { deleted, skipped }  (the system admin; calls being processed are skipped)
 // GET   /api/calls/:id                  -> { call }  (with its recording, transcription, analysis and review)
 // GET   /api/calls/:id/recording        -> the recording file
 // GET   /api/calls/:id/transcription    -> the transcription file
@@ -77,6 +81,19 @@ const routes: Route[] = [
     pattern: /^\/api\/calls\/([^/]+)\/analysis$/,
     handler: async (req, res, _, id) => {
       await callService.requestAnalysis(await authService.current(req), id);
+      res.writeHead(204).end();
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/api\/calls$/,
+    handler: async (req, res) => sendJson(res, 200, await callService.deleteMany(await authService.current(req), await readJson(req))),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/api\/calls\/([^/]+)$/,
+    handler: async (req, res, _, id) => {
+      await callService.delete(await authService.current(req), id);
       res.writeHead(204).end();
     },
   },

@@ -50,6 +50,11 @@ button:disabled {
   cursor: default;
 }
 
+/* A button whose action can't be undone, e.g. deleting a call */
+button.danger:not(:disabled) {
+  color: var(--danger);
+}
+
 select,
 input {
   font: inherit;

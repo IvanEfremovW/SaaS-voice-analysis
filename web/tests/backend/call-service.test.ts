@@ -135,6 +135,14 @@ class FakeCallClient extends CallClient {
   override async updateStatus(callId: string, value: CallStatus, reviewerId?: string): Promise<void> {
     this.statuses.push(`${callId}: ${value}${reviewerId ? ` by ${reviewerId}` : ''}`);
   }
+  deleted: string[] = [];
+  // data_provider refuses these: one is being transcribed, the other is already gone.
+  override async delete(callId: string): Promise<void> {
+    if (callId === 'busy') throw new HttpError(409, 'Звонок нельзя удалить, пока идёт его транскрибация или анализ');
+    if (callId === 'gone') throw new HttpError(404, `Звонок ${callId} не найден`);
+    if (callId === 'broken') throw new HttpError(502, 'data_provider ответил 500');
+    this.deleted.push(callId);
+  }
 }
 
 class FakePromptClient extends PromptClient {
@@ -495,11 +503,12 @@ describe('CallService.create', () => {
 
   it('lets an admin upload a call, sending on only the filled fields', async () => {
     const { calls, service } = setup();
-    const query = { userId: 'u2', clientPhone: '+79001234567', direction: 'INCOMING', startedAt: '2026-11-29T07:15:00.000Z', durationSec: '105', name: 'call.wav', extra: 'x', empty: '' };
+    const query = { userId: 'u2', clientPhone: '+79001234567', direction: 'INCOMING', startedAt: '2026-11-29T07:15:00.000Z', name: 'call.wav', extra: 'x', durationSec: '105', empty: '' };
     const call = await service.create(anna, query as NewCallQuery, recording);
     assert.deepEqual(calls.uploads, [
       {
-        query: { userId: 'u2', clientPhone: '+79001234567', direction: 'INCOMING', startedAt: '2026-11-29T07:15:00.000Z', durationSec: '105', name: 'call.wav' },
+        // No durationSec: data_provider reads the length from the recording.
+        query: { userId: 'u2', clientPhone: '+79001234567', direction: 'INCOMING', startedAt: '2026-11-29T07:15:00.000Z', name: 'call.wav' },
         contentType: 'audio/wav',
       },
     ]);
@@ -511,6 +520,31 @@ describe('CallService.create', () => {
     const { calls, service } = setup();
     await assert.rejects(service.create(boris, { userId: 'u2' }, recording), isHttpError(403));
     assert.deepEqual(calls.uploads, []);
+  });
+});
+
+describe('CallService.delete', () => {
+  const root: User = { id: 'u0', name: 'Root', email: 'root@example.com', role: 'SYSTEM_ADMIN' };
+
+  it('only the system admin deletes a call', async () => {
+    const { calls, service } = setup();
+    await service.delete(root, 'c1');
+    assert.deepEqual(calls.deleted, ['c1']);
+    await assert.rejects(service.delete(anna, 'c2'), isHttpError(403));
+    await assert.rejects(service.delete(boris, 'c2'), isHttpError(403));
+    await assert.rejects(service.delete(root, 'busy'), isHttpError(409));
+    assert.deepEqual(calls.deleted, ['c1']);
+  });
+
+  it('deletes many, skipping the calls being processed or already gone', async () => {
+    const { calls, service } = setup();
+    assert.deepEqual(await service.deleteMany(root, { ids: ['c1', 'busy', 'c2', 'gone', 'c1'] }), { deleted: 2, skipped: 2 });
+    assert.deepEqual(calls.deleted, ['c1', 'c2']);
+    // Anything else stops it: it is not about one call.
+    await assert.rejects(service.deleteMany(root, { ids: ['c3', 'broken', 'c4'] }), isHttpError(502));
+    assert.deepEqual(calls.deleted, ['c1', 'c2', 'c3']);
+    await assert.rejects(service.deleteMany(root, { ids: [] }), isHttpError(400));
+    await assert.rejects(service.deleteMany(anna, { ids: ['c1'] }), isHttpError(403));
   });
 });
 

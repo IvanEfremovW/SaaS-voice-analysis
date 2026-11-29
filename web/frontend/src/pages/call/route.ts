@@ -1,9 +1,13 @@
+import { redirect } from 'react-router';
 import type { ActionFunctionArgs, LoaderFunctionArgs, RouteObject } from 'react-router';
 import type { CallDetails, ReviewerAction, ReviewerResult } from '#backend/modules/call/entity.ts';
 import { HttpError, api } from '#frontend/api.ts';
 import { CallPage } from './CallPage.tsx';
 
-/** What the page's forms ask for: a new transcription or analysis, a new review status, or taking the call to review. */
+/**
+ * What the page's forms ask for: a new transcription or analysis, a new review status, taking the call to review,
+ * the admins' score and note, or (the system admin) deleting the call.
+ */
 export type CallIntent =
   | 'transcription'
   | 'analysis'
@@ -12,7 +16,8 @@ export type CallIntent =
   | ReviewerAction
   | 'score'
   | 'clearScore'
-  | 'description';
+  | 'description'
+  | 'delete';
 
 const BUSY = 'Этот звонок уже обрабатывается — дождитесь окончания и обновите страницу';
 
@@ -42,6 +47,9 @@ export async function callAction({ params, request }: ActionFunctionArgs) {
     } else if (intent === 'score' || intent === 'clearScore') {
       const score = intent === 'score' ? Number(form.get('score')) : null;
       await api.patch(`/calls/${id}/score`, { score });
+    } else if (intent === 'delete') {
+      await api.delete(`/calls/${id}`);
+      return redirect('/calls');
     } else throw new Error(`Неизвестное действие формы: ${intent}`);
     return { intent, error: null };
   } catch (err) {

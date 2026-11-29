@@ -76,6 +76,11 @@ export class CallClient {
   }
 
   /** One status for many calls, in one write; how many were changed. */
+  /** With its recording, transcription, analysis and tasks; 409 while a worker is processing it. */
+  async delete(callId: string): Promise<void> {
+    await this.#dataProvider.send('DELETE', `/calls/${encodeURIComponent(callId)}`);
+  }
+
   async updateStatuses(callIds: string[], value: CallStatus, reviewerId?: string): Promise<number> {
     const body = { ids: callIds, value, reviewerId };
     return (await this.#dataProvider.send<{ updated: number }>('PATCH', '/calls/status', body)).updated;

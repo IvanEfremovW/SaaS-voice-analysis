@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import type { DatabaseClient } from '#app/infrastructure/database.ts';
 import type { S3Storage } from '#app/infrastructure/s3.ts';
@@ -12,6 +13,7 @@ import { FileService } from '#app/modules/data/file/service.ts';
 import type { Status, UpdateStatusInput } from '#app/modules/data/status/entity.ts';
 import type { StatusRepository } from '#app/modules/data/status/repository.ts';
 import { StatusService } from '#app/modules/data/status/service.ts';
+import type { Task } from '#app/modules/data/task/entity.ts';
 import type { Transcription } from '#app/modules/data/transcription/entity.ts';
 import type { TranscriptionRepository } from '#app/modules/data/transcription/repository.ts';
 import { TranscriptionService } from '#app/modules/data/transcription/service.ts';
@@ -91,33 +93,51 @@ class FakeCalls extends CallRepository {
   }
 }
 
+class FakeTasks {
+  unfinished: Task | null = null;
+  async findUnfinished() {
+    return this.unfinished;
+  }
+}
+
 function setup() {
   log.length = 0;
   const calls = new FakeCalls();
   const transcriptions = new FakeTranscriptions();
-  const service = new CallService(calls, new FakeFiles(), new FakeStatuses(), transcriptions);
-  return { calls, transcriptions, service };
+  const tasks = new FakeTasks();
+  const service = new CallService(calls, new FakeFiles(), new FakeStatuses(), transcriptions, tasks);
+  return { calls, transcriptions, tasks, service };
 }
+
+// Real recordings (tests/fixtures/audio): 1.3 s, so 1 whole second.
+const recording = (name: string) => readFileSync(new URL(`../fixtures/audio/${name}`, import.meta.url));
 
 const input: CreateCallInput = {
   userId: 'u1',
   clientPhone: ' +7 900 123-45-67 ',
   direction: 'INCOMING',
   startedAt: '2026-11-01T09:00:00+03:00',
-  durationSec: 95,
-  recording: { name: 'call.wav', data: Buffer.from('RIFF') },
+  recording: { name: 'call.wav', data: recording('pcm.wav') },
 };
 
 const isCallError = (status: number) => (err: unknown) => err instanceof CallError && err.status === status;
 
 describe('CallService', () => {
-  it('uploads the recording, then creates the call', async () => {
+  it('uploads the recording, then creates the call with the length read from it', async () => {
     const { service } = setup();
     const call = await service.create(input);
     assert.equal(call.fileId, 'file1');
     assert.equal(call.clientPhone, '+7 900 123-45-67');
+    assert.equal(call.durationSec, 1);
     assert.equal(call.status.value, 'UNREVIEWED');
     assert.deepEqual(log, ['upload file1 call.wav', 'create call with file1']);
+  });
+
+  it('refuses a recording whose length cannot be read, and removes it', async () => {
+    const { service } = setup();
+    const cut = { name: 'cut.m4a', data: recording('aac.m4a').subarray(0, 2000) };
+    await assert.rejects(service.create({ ...input, recording: cut }), isCallError(400));
+    assert.deepEqual(log, ['upload file1 cut.m4a', 'delete file file1']);
   });
 
   it('rejects invalid metadata before uploading anything', async () => {
@@ -127,8 +147,6 @@ describe('CallService', () => {
       { clientPhone: 'call me' },
       { direction: 'SIDEWAYS' as never },
       { startedAt: 'yesterday' },
-      { durationSec: -1 },
-      { durationSec: 1.5 },
     ];
     for (const change of invalid) {
       await assert.rejects(service.create({ ...input, ...change }), isCallError(400), JSON.stringify(change));
@@ -143,17 +161,19 @@ describe('CallService', () => {
     assert.deepEqual(log, ['upload file1 call.wav', 'delete file file1']);
   });
 
-  it('replaces the recording: new file, transcription removed, old file deleted; the status stays', async () => {
-    const { transcriptions, service } = setup();
+  it('replaces the recording: new file and length, transcription removed, old file deleted; the status stays', async () => {
+    const { calls, transcriptions, service } = setup();
     await service.create(input);
+    calls.calls.set('c1', { ...calls.calls.get('c1')!, durationSec: 95 });
     transcriptions.transcriptions = [{ id: 't1', callId: 'c1', fileId: 'tf', createdAt: NOW, updatedAt: NOW }];
     log.length = 0;
 
-    const call = await service.replaceRecording('c1', { name: 'better.wav', data: Buffer.from('RIFF') });
+    const call = await service.replaceRecording('c1', { name: 'better.ogg', data: recording('vorbis.ogg') });
 
     assert.equal(call.fileId, 'file2');
+    assert.equal(call.durationSec, 1);
     assert.deepEqual(log, [
-      'upload file2 better.wav',
+      'upload file2 better.ogg',
       'call points to file2',
       'delete transcription t1',
       'delete file file1',
@@ -169,6 +189,16 @@ describe('CallService', () => {
     await service.delete('c1');
 
     assert.deepEqual(log, ['delete transcription t1', 'delete call c1', 'delete file file1']);
+  });
+
+  it('does not delete a call while a worker is processing it', async () => {
+    const { tasks, service } = setup();
+    await service.create(input);
+    tasks.unfinished = { id: 'k1', callId: 'c1', type: 'TRANSCRIPTION', status: 'RUNNING' } as Task;
+    log.length = 0;
+
+    await assert.rejects(service.delete('c1'), isCallError(409));
+    assert.deepEqual(log, []);
   });
 
   it('updates the status of the call', async () => {

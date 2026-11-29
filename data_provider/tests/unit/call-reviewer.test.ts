@@ -25,7 +25,7 @@ const isCallError = (status: number) => (err: unknown) => err instanceof CallErr
 describe('taking calls to review', () => {
   it('passes the ids once each, the reviewer and the condition to one write', async () => {
     const calls = new FakeCalls();
-    const service = new CallService(calls, {} as never, {} as never, {} as never);
+    const service = new CallService(calls, {} as never, {} as never, {} as never, {} as never);
     await service.assignReviewer({ ids: ['c1', 'c2', 'c1'], reviewerId: 'a1', onlyIfReviewerIn: [null, 'a1'] });
     await service.assignReviewer({ ids: ['c3'], reviewerId: null });
     assert.deepEqual(calls.assigned, [
@@ -35,7 +35,7 @@ describe('taking calls to review', () => {
   });
 
   it('refuses bad ids, a bad reviewer or a bad condition', async () => {
-    const service = new CallService(new FakeCalls(), {} as never, {} as never, {} as never);
+    const service = new CallService(new FakeCalls(), {} as never, {} as never, {} as never, {} as never);
     const invalid = [
       { ids: [], reviewerId: 'a1' },
       { ids: ['c1'], reviewerId: '' },
@@ -90,7 +90,7 @@ describe('the review score of the admins', () => {
         return {} as never;
       }
     }
-    const service = new CallService(new Calls(), {} as never, {} as never, {} as never);
+    const service = new CallService(new Calls(), {} as never, {} as never, {} as never, {} as never);
     await service.update('c1', { reviewScore: 0 });
     await service.update('c1', { reviewScore: 10 });
     await service.update('c1', { reviewScore: null });
@@ -111,7 +111,7 @@ describe('the review score of the admins', () => {
         return {} as never;
       }
     }
-    const service = new CallService(new Calls(), {} as never, {} as never, {} as never);
+    const service = new CallService(new Calls(), {} as never, {} as never, {} as never, {} as never);
     await service.update('c1', { description: '  Клиент просил перезвонить  ' });
     await service.update('c1', { description: '   ' });
     await service.update('c1', { description: null });

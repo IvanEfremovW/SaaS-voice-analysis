@@ -38,7 +38,7 @@ export const api = {
   post: <T = void>(path: string, body?: unknown) => request<T>('POST', path, body),
   patch: <T = void>(path: string, body: unknown) => request<T>('PATCH', path, body),
   put: <T = void>(path: string, body: unknown) => request<T>('PUT', path, body),
-  delete: (path: string) => request<void>('DELETE', path),
+  delete: <T = void>(path: string, body?: unknown) => request<T>('DELETE', path, body),
   /** POSTs a file as the request body, with the other fields in the URL. */
   upload<T>(path: string, query: Record<string, string>, file: File): Promise<T> {
     return request<T>('POST', `${path}?${new URLSearchParams(query)}`, file);

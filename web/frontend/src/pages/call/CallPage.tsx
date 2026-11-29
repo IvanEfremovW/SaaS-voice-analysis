@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Form, Link, useActionData, useLoaderData, useNavigation, useRevalidator } from 'react-router';
 import type { CallDetails, TaskInfo, TranscriptLine } from '#backend/modules/call/entity.ts';
 import { StatusBadge } from '#frontend/components/StatusBadge.tsx';
-import { canReview, useCurrentUser } from '#frontend/currentUser.ts';
+import { canReview, isSystemAdmin, useCurrentUser } from '#frontend/currentUser.ts';
 import {
   DIRECTION_LABELS,
   SPEAKER_LABELS,
@@ -186,6 +186,21 @@ export function CallPage() {
           </section>
         </>
       )}
+
+      {isSystemAdmin(me) && (
+        <section>
+          <h2>Удаление</h2>
+          <RunForm
+            intent="delete"
+            label="Удалить звонок"
+            confirmText="Звонок удалится вместе с записью, транскрибацией и анализом. Это нельзя отменить. Удалить?"
+            disabled={disabled}
+            error={errorOf(['delete'])}
+            hint={busy ? 'нельзя, пока идёт транскрибация или анализ' : 'вместе с записью, транскрибацией и анализом'}
+            danger
+          />
+        </section>
+      )}
     </>
   );
 }
@@ -360,6 +375,8 @@ function RunForm(props: {
   disabled: boolean;
   error: string | null;
   hint?: ReactNode;
+  /** Looks like what it does can't be undone. */
+  danger?: boolean;
 }) {
   return (
     <Form
@@ -369,7 +386,13 @@ function RunForm(props: {
         if (props.confirmText && !confirm(props.confirmText)) event.preventDefault();
       }}
     >
-      <button type="submit" name="intent" value={props.intent} disabled={props.disabled}>
+      <button
+        type="submit"
+        name="intent"
+        value={props.intent}
+        disabled={props.disabled}
+        className={props.danger ? 'danger' : undefined}
+      >
         {props.label}
       </button>
       {props.hint && <span className="muted">{props.hint}</span>}

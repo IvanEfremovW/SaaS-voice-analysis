@@ -26,14 +26,14 @@ const isCallError = (status: number) => (err: unknown) => err instanceof CallErr
 describe('changing the status of many calls', () => {
   it('passes the ids once each, with the status, to one write', async () => {
     const statuses = new FakeStatuses();
-    const service = new CallService({} as never, {} as never, statuses, {} as never);
+    const service = new CallService({} as never, {} as never, statuses, {} as never, {} as never);
     const updated = await service.updateStatuses({ ids: ['c1', 'c2', 'c1'], value: 'REVIEWED', reviewerId: 'admin1' });
     assert.equal(updated, 2);
     assert.deepEqual(statuses.calls, [[['c1', 'c2'], { value: 'REVIEWED', reviewerId: 'admin1' }]]);
   });
 
   it('refuses no ids, too many, or ids that are not strings', async () => {
-    const service = new CallService({} as never, {} as never, new FakeStatuses(), {} as never);
+    const service = new CallService({} as never, {} as never, new FakeStatuses(), {} as never, {} as never);
     const many = Array.from({ length: 1001 }, (_, i) => `c${i}`);
     for (const ids of [[], many, [''], [5], 'c1']) {
       await assert.rejects(service.updateStatuses({ ids, value: 'UNREVIEWED' } as never), isCallError(400), JSON.stringify(ids).slice(0, 30));
