@@ -33,7 +33,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # The queue of transcription tasks (Celery messages).
+  # The queues of transcription and analysis tasks (Celery messages).
   rabbitmq:
     image: rabbitmq:4.2-management
     hostname: rabbitmq
@@ -93,6 +93,37 @@ services:
     volumes:
       # Whisper models are downloaded on first use; the volume keeps them between restarts.
       - whisper_models:/models
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      data_provider:
+        condition: service_started
+
+  # Takes a call from web, creates its analysis task with the chosen prompt and puts it into the queue.
+  analysis_api:
+    build: ./analysis
+    command: python -m uvicorn api:app --host 0.0.0.0 --port 8004
+    environment:
+      DATA_PROVIDER_URL: http://data_provider:8030
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      data_provider:
+        condition: service_started
+
+  # Runs the queued analyses one at a time: reads the transcription and the prompt, asks the model,
+  # saves the scores and the summary.
+  analysis_worker:
+    build: ./analysis
+    command: python -m celery -A worker:app worker --pool=solo --concurrency=1 --loglevel=INFO
+    environment:
+      DATA_PROVIDER_URL: http://data_provider:8030
+      CELERY_BROKER_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
+      LLM_BASE_URL: ${LLM_BASE_URL:?set it in the env file}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:?set it in the env file}
+      LLM_JSON_MODE: ${LLM_JSON_MODE:-false}
     depends_on:
       rabbitmq:
         condition: service_healthy

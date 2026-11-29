@@ -1,147 +1,100 @@
-from contextlib import asynccontextmanager
-from typing import Literal
+"""HTTP API анализа: создаёт задание ANALYSIS в data_provider и ставит его в очередь воркеру."""
 
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+import logging
+from typing import Any
 
-from company_requirements import add_company_requirements
-from config import CORS_ORIGINS
-from generate import evaluate_transcript
-from ingest import add_requirements
-from requirements_store import init_requirements_table
-from retrieve import deactivate_rule, get_rules_for_administrator, search_company_requirements
+import httpx
+from fastapi import Body, FastAPI, HTTPException
+from pydantic import ValidationError
 
+from broker import CeleryTaskQueue, create_celery
+from config import CELERY_BROKER_URL, DATA_PROVIDER_URL
+from data_provider import DataProviderClient, DataProviderError
+from interfaces import AnalysisSource, TaskQueue
+from models import AnalysisRequest, Prompt, TaskAccepted
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    init_requirements_table()
-    yield
+logger = logging.getLogger(__name__)
 
 
-app = FastAPI(
-    title="saas-voice-rag",
-    description="RAG API for checklist-based call quality evaluation",
-    lifespan=lifespan,
-)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=CORS_ORIGINS,
-    allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
-)
+def create_app(source: AnalysisSource | None = None, queue: TaskQueue | None = None) -> FastAPI:
+    task_source = source or DataProviderClient(DATA_PROVIDER_URL)
+    task_queue = queue or CeleryTaskQueue(create_celery(CELERY_BROKER_URL))
+
+    app = FastAPI(title="Анализ звонков")
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post(
+        "/api/v1/calls/{call_id}/analysis", response_model=TaskAccepted, status_code=202,
+        responses={
+            400: {"description": "Звонка нет в data_provider"},
+            409: {"description": "У звонка нет транскрибации или есть незавершённое задание; нет промпта по умолчанию или у промпта нет категорий"},
+            422: {"description": "Неверное тело запроса или промпта с таким id нет"},
+            502: {"description": "data_provider недоступен"},
+            503: {"description": "Очередь недоступна"},
+        },
+    )
+    def request_analysis(call_id: str, body: dict[str, Any] | None = Body(default=None)) -> TaskAccepted:
+        """
+        Новый анализ звонка. Тело необязательно: {"prompt_id": "..."} выбирает промпт, без него — промпт по умолчанию.
+        Старый анализ звонка data_provider удаляет при создании задания.
+        """
+        try:
+            request = AnalysisRequest.model_validate(body or {})
+        except ValidationError as error:
+            raise HTTPException(422, _describe(error)) from None
+
+        prompt = _find_prompt(task_source, request.prompt_id)
+        if not prompt.categories:
+            raise HTTPException(409, f"У промпта «{prompt.name}» нет категорий: оценивать звонок не по чему")
+
+        try:
+            task = task_source.create_task(call_id, "ANALYSIS", {"promptId": prompt.id})
+        except DataProviderError as error:
+            raise HTTPException(502 if error.temporary else error.status, str(error)) from None
+        except httpx.TransportError:
+            raise HTTPException(502, "data_provider недоступен") from None
+
+        try:
+            task_queue.publish(task.id)
+        except Exception:
+            logger.exception("Не удалось поставить задание %s в очередь", task.id)
+            # Иначе задание осталось бы QUEUED, и data_provider не принял бы для звонка новое.
+            _fail(task_source, task.id, "Очередь заданий недоступна")
+            raise HTTPException(503, "Очередь заданий недоступна") from None
+        return TaskAccepted(task_id=task.id)
+
+    return app
 
 
-class RequirementIn(BaseModel):
-    id: str | None = None
-    scope: Literal["base", "administrator", "client"] | None = None
-    title: str = ""
-    text: str = Field(min_length=1)
-    administrator_id: str = ""
-    client_id: str = ""  # Legacy alias for administrator_id.
-    category: str = ""
-
-
-class IngestRequest(BaseModel):
-    items: list[RequirementIn] = Field(min_length=1)
-
-
-class CompanyRequirementIn(BaseModel):
-    id: str | None = None
-    title: str = ""
-    text: str = Field(min_length=1)
-    category: str = ""
-
-
-class CompanyRequirementsRequest(BaseModel):
-    company_id: str = Field(min_length=1)
-    items: list[CompanyRequirementIn] = Field(min_length=1)
-
-
-class SearchRequest(BaseModel):
-    query: str = Field(min_length=1)
-    company_id: str = Field(min_length=1)
-    k: int = Field(default=5, ge=1, le=50)
-
-
-class EvaluateRequest(BaseModel):
-    transcript: str = Field(min_length=1)
-    administrator_id: str = ""
-    company_id: str = ""
-    client_id: str = Field(default="", max_length=0, description="Use administrator_id and company_id instead")
-    score_scale: str | None = None
-    retrieval_k: int = Field(default=10, ge=1, le=50)
-
-
-@app.get("/health")
-def health():
-    return {"status": "ok"}
-
-
-@app.get("/requirements")
-def requirements(administrator_id: str = ""):
+def _find_prompt(source: AnalysisSource, prompt_id: str | None) -> Prompt:
     try:
-        return {"items": get_rules_for_administrator(administrator_id=administrator_id)}
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Requirements database unavailable") from exc
+        return source.get_prompt(prompt_id) if prompt_id else source.get_default_prompt()
+    except DataProviderError as error:
+        if error.status == 404 and prompt_id:
+            raise HTTPException(422, f"Промпта {prompt_id} нет") from None
+        if error.status == 404:
+            raise HTTPException(409, "Промпта по умолчанию нет: сначала администратор должен создать промпт") from None
+        raise HTTPException(502 if error.temporary else error.status, str(error)) from None
+    except httpx.TransportError:
+        raise HTTPException(502, "data_provider недоступен") from None
 
 
-@app.post("/requirements")
-def ingest(req: IngestRequest):
+def _fail(source: AnalysisSource, task_id: str, reason: str) -> None:
     try:
-        saved = add_requirements([item.model_dump(exclude_none=True) for item in req.items])
-        return {"added": len(saved), "items": saved}
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Requirement storage unavailable") from exc
+        source.set_status(task_id, "FAILED", reason)
+    except Exception:
+        logger.exception("Задание %s не отмечено как FAILED", task_id)
 
 
-@app.delete("/requirements/{requirement_id}")
-def delete_requirement(requirement_id: str):
-    try:
-        deactivated = deactivate_rule(requirement_id)
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Requirement storage unavailable") from exc
-    if not deactivated:
-        raise HTTPException(status_code=404, detail="Requirement not found or already inactive")
-    return {"id": requirement_id, "active": False}
+def _describe(error: ValidationError) -> str:
+    # Подробности pydantic остаются на английском: это сообщения библиотеки с именами полей.
+    details = "; ".join(
+        f"{'.'.join(str(part) for part in item['loc']) or 'body'}: {item['msg']}" for item in error.errors()
+    )
+    return f"Неверные параметры анализа: {details}"
 
 
-@app.post("/company-requirements")
-def ingest_company_requirements(req: CompanyRequirementsRequest):
-    try:
-        saved = add_company_requirements(
-            req.company_id, [item.model_dump(exclude_none=True) for item in req.items]
-        )
-        return {"added": len(saved), "items": saved}
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Company requirement vector storage unavailable") from exc
-
-
-@app.post("/search")
-def search(req: SearchRequest):
-    try:
-        return {"results": search_company_requirements(req.query, company_id=req.company_id, k=req.k)}
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Company requirement vector search unavailable") from exc
-
-
-@app.post("/evaluate")
-def evaluate(req: EvaluateRequest):
-    try:
-        return evaluate_transcript(
-            req.transcript,
-            administrator_id=req.administrator_id,
-            company_id=req.company_id,
-            score_scale=req.score_scale,
-            retrieval_k=req.retrieval_k,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="Evaluation provider failed") from exc
+app = create_app()

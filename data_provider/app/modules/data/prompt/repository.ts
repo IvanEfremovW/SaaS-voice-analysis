@@ -4,7 +4,7 @@ import { PromptError } from './entity.ts';
 import type { Prompt, PromptCategory } from './entity.ts';
 import type { CategoryFields, NewPrompt, PromptChange } from './types.ts';
 
-// Categories created together get the same time; the name keeps their order stable.
+// Categories are listed in the order they were added (see create() for the ones added with the prompt).
 const include = { categories: { orderBy: [{ created_at: 'asc' }, { name: 'asc' }] } } satisfies Prisma.PromptInclude;
 
 type PromptRow = Prisma.PromptGetPayload<{ include: typeof include }>;
@@ -18,9 +18,13 @@ export class PromptRepository {
 
   /** Creates the prompt with its categories, atomically (one nested write). */
   async create({ name, text, isDefault, categories }: NewPrompt): Promise<Prompt> {
+    // Written together, the categories would get the same time and lose their order;
+    // a millisecond apart, they keep the order they were given in.
+    const now = Date.now();
+    const timed = categories.map((category, index) => ({ ...category, created_at: new Date(now + index) }));
     try {
       const row = await this.#db.prompt.create({
-        data: { name, text, is_default: isDefault, categories: { create: categories } },
+        data: { name, text, is_default: isDefault, categories: { create: timed } },
         include,
       });
       return toPrompt(row);

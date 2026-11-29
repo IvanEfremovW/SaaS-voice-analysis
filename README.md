@@ -52,7 +52,8 @@ docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.y
 ```
 
 Сайт откроется на http://localhost:8040. `docker-compose.dev.yml` дополнительно открывает остальные сервисы
-на 127.0.0.1 (порты — в `.env.dev`). Первая транскрибация скачивает модель Whisper.
+на 127.0.0.1 (порты — в `.env.dev`) и запускает локальную модель для анализа (Ollama с небольшой Qwen).
+Первый запуск скачивает эту модель (около 2 ГБ), первая транскрибация — модель Whisper.
 
 **Продакшен.** Скопируйте `.env.prod.example` в `.env.prod`, замените все `change-me` и запустите:
 

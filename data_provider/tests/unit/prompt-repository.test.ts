@@ -58,6 +58,17 @@ describe('PromptRepository', () => {
     ]);
   });
 
+  it('gives categories created with the prompt increasing times, so they keep their order', async () => {
+    let data: { categories: { create: { name: string; created_at: Date }[] } } | undefined;
+    const repo = new PromptRepository(fakeDb({ create: async (args) => ((data = (args as { data: typeof data }).data), row) }));
+    const names = ['Приветствие', 'Выявление потребности', 'Завершение'];
+    await repo.create({ name: 'Продажи', text: '', isDefault: true, categories: names.map((name) => ({ name, description: '' })) });
+
+    const created = data?.categories.create ?? [];
+    assert.deepEqual(created.map((c) => c.name), names);
+    assert.deepEqual(created.map((c) => c.created_at.getTime() - created[0]!.created_at.getTime()), [0, 1, 2]);
+  });
+
   it('moves the default in one serializable transaction', async () => {
     const calls: unknown[] = [];
     const repo = new PromptRepository(
