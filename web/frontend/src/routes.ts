@@ -10,6 +10,7 @@ import { callsRoute } from '#frontend/pages/calls/route.ts';
 import { loginRoute, logoutRoute } from '#frontend/pages/login/route.ts';
 import { promptRoute } from '#frontend/pages/prompt/route.ts';
 import { promptsRoute } from '#frontend/pages/prompts/route.ts';
+import { uploadRoute } from '#frontend/pages/upload/route.ts';
 import { userRoute } from '#frontend/pages/user/route.ts';
 import { usersRoute } from '#frontend/pages/users/route.ts';
 
@@ -34,6 +35,7 @@ export const routes: RouteObject[] = [
           // The loader always redirects, so the empty component is never drawn.
           { path: '/', loader: () => redirect('/calls'), Component: () => null },
           callsRoute,
+          uploadRoute,
           callRoute,
           userRoute,
           usersRoute,

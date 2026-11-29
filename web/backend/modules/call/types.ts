@@ -11,11 +11,16 @@ export type ProviderCall = {
   durationSec: number;
   fileId: string;
   status: { value: CallStatus; reviewerId: string | null; reviewedAt: string | null };
+  /** Who has taken the call to review (not the one who marked it REVIEWED, that is status.reviewerId) */
+  reviewerId: string | null;
+  reviewScore: number | null;
+  description: string | null;
   rating: number | null;
 };
 
 export type ProviderCallFilter = {
   userId?: string | undefined;
+  reviewerId?: string | undefined;
   status?: CallStatus | undefined;
   from?: string | undefined;
   to?: string | undefined;

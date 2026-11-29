@@ -1,10 +1,10 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs, RouteObject } from 'react-router';
-import type { Call, CallSort } from '#backend/modules/call/entity.ts';
+import type { Call, CallSort, ReviewerAction, ReviewerResult } from '#backend/modules/call/entity.ts';
 import type { User } from '#backend/modules/user/entity.ts';
 import { HttpError, api } from '#frontend/api.ts';
 import { CallsPage } from './CallsPage.tsx';
 
-const SORTS: CallSort[] = ['startedAt', 'userName', 'clientPhone', 'durationSec', 'rating'];
+const SORTS: CallSort[] = ['startedAt', 'userName', 'clientPhone', 'durationSec', 'rating', 'reviewScore'];
 
 /**
  * Gets the calls, filtered and sorted as the URL says (/calls?userId=...&sort=durationSec&order=asc),
@@ -22,6 +22,7 @@ export async function callsLoader({ request }: LoaderFunctionArgs) {
     api.get<{ calls: Call[] }>('/calls', {
       userId: query.get('userId') ?? undefined,
       direction: query.get('direction') ?? undefined,
+      reviewerId: query.get('reviewerId') ?? undefined,
       status: query.get('status') ?? undefined,
       // The form gives days ("2026-11-24") of the browser's time zone; "to" includes its whole day.
       from: from ? startOfDay(from, 0) : undefined,
@@ -41,16 +42,27 @@ function startOfDay(date: string, days: number): string {
   return day.toISOString();
 }
 
-/** Runs when the "Изменить статус" form is sent: one status for all the chosen calls; then the list reloads. */
+/** What the bar above the list does with the chosen calls; its pressed button says which. */
+export type BulkIntent = 'status' | ReviewerAction;
+
+/**
+ * Runs when the bar above the list is sent: one status for all the chosen calls, or the admin takes them to review
+ * (or gives back their own). Then the list reloads.
+ */
 export async function callsAction({ request }: ActionFunctionArgs) {
   const form = await request.formData();
   const ids = form.getAll('ids').map(String);
+  const intent = String(form.get('intent')) as BulkIntent;
   try {
-    const { updated } = await api.patch<{ updated: number }>('/calls/status', { ids, status: form.get('status') });
-    return { updated, error: null };
+    if (intent === 'status') {
+      const { updated } = await api.patch<{ updated: number }>('/calls/status', { ids, status: form.get('status') });
+      return { intent, updated, skipped: 0, error: null };
+    }
+    const { updated, skipped } = await api.patch<ReviewerResult>('/calls/reviewer', { ids, action: intent });
+    return { intent, updated, skipped, error: null };
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
-    return { updated: 0, error: err.message };
+    return { intent, updated: 0, skipped: 0, error: err.message };
   }
 }
 

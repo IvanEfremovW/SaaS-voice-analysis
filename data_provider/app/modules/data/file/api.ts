@@ -6,7 +6,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { config } from '#app/config.ts';
-import { FileError } from './entity.ts';
+import { FileError, tooLargeMessage } from './entity.ts';
 import type { FileType } from './entity.ts';
 import { fileService } from './service.ts';
 
@@ -90,7 +90,7 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > limit) throw new FileError(413, `Файл больше ${limit} байт`);
+    if (size > limit) throw new FileError(413, tooLargeMessage(limit));
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks);

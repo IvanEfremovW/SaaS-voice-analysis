@@ -25,6 +25,11 @@ export type FileContent = {
   data: Buffer;
 };
 
+/** "Файл больше 100 МБ": the size limit as people read it. */
+export function tooLargeMessage(limitBytes: number): string {
+  return `Файл больше ${Math.round(limitBytes / 1024 / 1024)} МБ`;
+}
+
 /** An error with the HTTP status the API answers with. */
 export class FileError extends Error {
   status: number;

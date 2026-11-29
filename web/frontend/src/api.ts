@@ -9,11 +9,13 @@ export class HttpError extends Error {
   }
 }
 
-// Every request to the backend goes through here.
+// Every request to the backend goes through here. A File is sent as it is (an upload), anything else as JSON.
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, {
     method,
-    ...(body !== undefined && { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
+    ...(body instanceof File
+      ? { body, headers: { 'Content-Type': body.type || 'application/octet-stream' } }
+      : body !== undefined && { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
   });
   // Not logged in, or the session has ended: to the login page, which comes back here afterwards.
   // Requests run in loaders and actions, where React Router follows a thrown redirect.
@@ -37,4 +39,8 @@ export const api = {
   patch: <T = void>(path: string, body: unknown) => request<T>('PATCH', path, body),
   put: <T = void>(path: string, body: unknown) => request<T>('PUT', path, body),
   delete: (path: string) => request<void>('DELETE', path),
+  /** POSTs a file as the request body, with the other fields in the URL. */
+  upload<T>(path: string, query: Record<string, string>, file: File): Promise<T> {
+    return request<T>('POST', `${path}?${new URLSearchParams(query)}`, file);
+  },
 };

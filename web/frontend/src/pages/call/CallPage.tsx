@@ -4,7 +4,14 @@ import { Form, Link, useActionData, useLoaderData, useNavigation, useRevalidator
 import type { CallDetails, TaskInfo, TranscriptLine } from '#backend/modules/call/entity.ts';
 import { StatusBadge } from '#frontend/components/StatusBadge.tsx';
 import { canReview, useCurrentUser } from '#frontend/currentUser.ts';
-import { DIRECTION_LABELS, TASK_STATUS_LABELS, formatDate, formatDuration, formatRating, formatSize } from '#frontend/format.ts';
+import {
+  DIRECTION_LABELS,
+  TASK_STATUS_LABELS,
+  formatDate,
+  formatDuration,
+  formatRating,
+  formatSize,
+} from '#frontend/format.ts';
 import type { CallIntent, callAction, callLoader } from './route.ts';
 
 const REFRESH_MS = 5000;
@@ -19,6 +26,9 @@ export function CallPage() {
   const result = useActionData<typeof callAction>();
   const navigation = useNavigation();
   const revalidator = useRevalidator();
+  const me = useCurrentUser();
+  // Admins see and do everything here; an employee sees the call's details and recording only.
+  const admin = canReview(me);
   // A call has at most one unfinished task, so both buttons wait while either step runs.
   const busy = inProgress(call.transcriptionTask) || inProgress(call.analysisTask);
   const disabled = busy || navigation.state !== 'idle';
@@ -62,14 +72,41 @@ export function CallPage() {
               <th>Длительность</th>
               <td>{formatDuration(call.durationSec)}</td>
             </tr>
-            <tr>
-              <th>Рейтинг</th>
-              <td>{call.rating === null ? <span className="muted">нет анализа</span> : formatRating(call.rating)}</td>
-            </tr>
+            {/* The rating, who reviews the call and the admins' score are for admins; an employee doesn't see them. */}
+            {admin && (
+              <>
+                <tr>
+                  <th>Рейтинг</th>
+                  <td>
+                    {call.rating === null ? <span className="muted">нет анализа</span> : formatRating(call.rating)}
+                  </td>
+                </tr>
+                <tr>
+                  <th>Проверяющий</th>
+                  <td>
+                    <Reviewer call={call} error={errorOf(['take', 'release'])} disabled={navigation.state !== 'idle'} />
+                  </td>
+                </tr>
+                <tr>
+                  <th>Оценка проверяющего</th>
+                  <td>
+                    <ReviewScore
+                      call={call}
+                      error={errorOf(['score', 'clearScore'])}
+                      disabled={navigation.state !== 'idle'}
+                    />
+                  </td>
+                </tr>
+              </>
+            )}
             <tr>
               <th>Статус</th>
               <td>
-                <ReviewStatus call={call} error={errorOf(['REVIEWED', 'UNREVIEWED'])} disabled={navigation.state !== 'idle'} />
+                <ReviewStatus
+                  call={call}
+                  error={errorOf(['REVIEWED', 'UNREVIEWED'])}
+                  disabled={navigation.state !== 'idle'}
+                />
               </td>
             </tr>
             <tr>
@@ -86,55 +123,142 @@ export function CallPage() {
         </table>
       </section>
 
-      <section>
-        <h2>Транскрибация</h2>
-        {call.transcription ? (
-          <>
-            <p>
-              <a href={`/api/calls/${call.id}/transcription`} download>
-                {call.transcription.file.name}
-              </a>{' '}
-              <span className="muted">
-                {formatSize(call.transcription.file.sizeBytes)}, создана {formatDate(call.transcription.createdAt)}
-              </span>
-            </p>
-            <Transcript lines={call.transcription.lines} />
-          </>
-        ) : (
-          <p className="muted">Транскрибации нет</p>
-        )}
-        <LastRun task={call.transcriptionTask} />
-        <RunForm
-          intent="transcription"
-          label={call.transcription ? 'Перегенерировать' : 'Сгенерировать'}
-          confirmText={
-            call.analysis
-              ? 'Текущая транскрибация и анализ звонка будут удалены. Продолжить?'
-              : call.transcription && 'Текущая транскрибация будет удалена. Продолжить?'
-          }
-          disabled={disabled}
-          error={errorOf(['transcription'])}
-        />
-      </section>
+      {/* Description, transcription and analysis are for admins only. */}
+      {admin && (
+        <>
+          <section>
+            <h2>Описание</h2>
+            <Description call={call} error={errorOf(['description'])} disabled={navigation.state !== 'idle'} />
+          </section>
 
-      <section>
-        <h2>Анализ</h2>
-        {call.analysis ? (
-          <Analysis analysis={call.analysis} />
-        ) : (
-          <p className="muted">{call.transcription ? 'Анализа нет' : 'Анализа нет: он делается по транскрибации, сначала сгенерируйте её'}</p>
-        )}
-        <LastRun task={call.analysisTask} />
-        <RunForm
-          intent="analysis"
-          label={call.analysis ? 'Перегенерировать' : 'Сгенерировать'}
-          confirmText={call.analysis && 'Текущий анализ будет удалён. Продолжить?'}
-          disabled={disabled || !call.transcription}
-          error={errorOf(['analysis'])}
-          hint="по промту по умолчанию"
-        />
-      </section>
+          <section>
+            <h2>Транскрибация</h2>
+            {call.transcription ? (
+              <>
+                <p>
+                  <a href={`/api/calls/${call.id}/transcription`} download>
+                    {call.transcription.file.name}
+                  </a>{' '}
+                  <span className="muted">
+                    {formatSize(call.transcription.file.sizeBytes)}, создана {formatDate(call.transcription.createdAt)}
+                  </span>
+                </p>
+                <Transcript lines={call.transcription.lines} />
+              </>
+            ) : (
+              <p className="muted">Транскрибации нет</p>
+            )}
+            <LastRun task={call.transcriptionTask} />
+            <RunForm
+              intent="transcription"
+              label={call.transcription ? 'Перегенерировать' : 'Сгенерировать'}
+              confirmText={
+                call.analysis
+                  ? 'Текущая транскрибация и анализ звонка будут удалены. Продолжить?'
+                  : call.transcription && 'Текущая транскрибация будет удалена. Продолжить?'
+              }
+              disabled={disabled}
+              error={errorOf(['transcription'])}
+            />
+          </section>
+
+          <section>
+            <h2>Анализ</h2>
+            {call.analysis ? (
+              <Analysis analysis={call.analysis} />
+            ) : (
+              <p className="muted">
+                {call.transcription
+                  ? 'Анализа нет'
+                  : 'Анализа нет: он делается по транскрибации, сначала сгенерируйте её'}
+              </p>
+            )}
+            <LastRun task={call.analysisTask} />
+            <RunForm
+              intent="analysis"
+              label={call.analysis ? 'Перегенерировать' : 'Сгенерировать'}
+              confirmText={call.analysis && 'Текущий анализ будет удалён. Продолжить?'}
+              disabled={disabled || !call.transcription}
+              error={errorOf(['analysis'])}
+              hint="по промту по умолчанию"
+            />
+          </section>
+        </>
+      )}
     </>
+  );
+}
+
+/** The admins' note about the call; saving an empty one clears it. The key keeps the field in step with it. */
+function Description({ call, error, disabled }: { call: CallDetails; error: string | null; disabled: boolean }) {
+  return (
+    <Form method="post" key={call.description ?? ''}>
+      <label className="field">
+        Заметка администраторов о звонке, сотруднику не видна
+        <textarea name="description" rows={4} maxLength={5000} defaultValue={call.description ?? ''} />
+      </label>
+      <div className="row">
+        <button type="submit" name="intent" value="description" disabled={disabled}>
+          Сохранить
+        </button>
+        {error && <span className="error">{error}</span>}
+      </div>
+    </Form>
+  );
+}
+
+/** The admins' own score, 0 to 10; any admin sets, changes or clears it. The key keeps the field in step with it. */
+function ReviewScore({ call, error, disabled }: { call: CallDetails; error: string | null; disabled: boolean }) {
+  return (
+    <Form method="post" className="row" key={call.reviewScore ?? 'none'}>
+      <input
+        name="score"
+        type="number"
+        min={0}
+        max={10}
+        step={1}
+        required
+        defaultValue={call.reviewScore ?? ''}
+        aria-label="Оценка от 0 до 10"
+        className="score"
+      />
+      <span className="muted">из 10</span>
+      <button type="submit" name="intent" value="score" disabled={disabled}>
+        Сохранить
+      </button>
+      {call.reviewScore !== null && (
+        <button type="submit" name="intent" value="clearScore" disabled={disabled} formNoValidate>
+          Убрать
+        </button>
+      )}
+      {error && <span className="error">{error}</span>}
+    </Form>
+  );
+}
+
+/** Who has taken the call to review; an admin can take a free call or give back their own, not someone else's. */
+function Reviewer({ call, error, disabled }: { call: CallDetails; error: string | null; disabled: boolean }) {
+  const me = useCurrentUser();
+  const mine = call.reviewer?.id === me.id;
+  return (
+    <Form method="post" className="row">
+      {call.reviewer ? (
+        <span>{mine ? `${call.reviewer.name} (вы)` : call.reviewer.name}</span>
+      ) : (
+        <span className="muted">никто</span>
+      )}
+      {canReview(me) && !call.reviewer && (
+        <button type="submit" name="intent" value="take" disabled={disabled}>
+          Взять на себя
+        </button>
+      )}
+      {mine && (
+        <button type="submit" name="intent" value="release" disabled={disabled}>
+          Снять с себя
+        </button>
+      )}
+      {error && <span className="error">{error}</span>}
+    </Form>
   );
 }
 
@@ -216,7 +340,8 @@ function LastRun({ task }: { task: TaskInfo | null }) {
   if (!task) return null;
   return (
     <p className="muted">
-      Последний запуск: {TASK_STATUS_LABELS[task.status]}, {formatDate(task.finishedAt ?? task.startedAt ?? task.createdAt)}
+      Последний запуск: {TASK_STATUS_LABELS[task.status]},{' '}
+      {formatDate(task.finishedAt ?? task.startedAt ?? task.createdAt)}
       {task.error && <span className="error"> — {task.error}</span>}
     </p>
   );

@@ -1,10 +1,18 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs, RouteObject } from 'react-router';
-import type { CallDetails } from '#backend/modules/call/entity.ts';
+import type { CallDetails, ReviewerAction, ReviewerResult } from '#backend/modules/call/entity.ts';
 import { HttpError, api } from '#frontend/api.ts';
 import { CallPage } from './CallPage.tsx';
 
-/** What the page's forms ask for: a new transcription or analysis, or a new review status. */
-export type CallIntent = 'transcription' | 'analysis' | 'REVIEWED' | 'UNREVIEWED';
+/** What the page's forms ask for: a new transcription or analysis, a new review status, or taking the call to review. */
+export type CallIntent =
+  | 'transcription'
+  | 'analysis'
+  | 'REVIEWED'
+  | 'UNREVIEWED'
+  | ReviewerAction
+  | 'score'
+  | 'clearScore'
+  | 'description';
 
 const BUSY = 'Этот звонок уже обрабатывается — дождитесь окончания и обновите страницу';
 
@@ -19,12 +27,22 @@ export async function callLoader({ params }: LoaderFunctionArgs) {
  */
 export async function callAction({ params, request }: ActionFunctionArgs) {
   const id = encodeURIComponent(params.id ?? '');
-  const intent = String((await request.formData()).get('intent')) as CallIntent;
+  const form = await request.formData();
+  const intent = String(form.get('intent')) as CallIntent;
   try {
     if (intent === 'transcription' || intent === 'analysis') await api.post(`/calls/${id}/${intent}`);
     // Only the review button sends these; the status never changes as a side effect of anything else.
     else if (intent === 'REVIEWED' || intent === 'UNREVIEWED') await api.patch(`/calls/${id}/status`, { status: intent });
-    else throw new Error(`Неизвестное действие формы: ${intent}`);
+    else if (intent === 'take' || intent === 'release') {
+      const { skipped } = await api.patch<ReviewerResult>('/calls/reviewer', { ids: [params.id], action: intent });
+      // The page was older than someone else taking the call.
+      if (skipped) return { intent, error: 'Этот звонок уже взял на проверку другой администратор — обновите страницу' };
+    } else if (intent === 'description') {
+      await api.patch(`/calls/${id}/description`, { description: String(form.get('description') ?? '').trim() || null });
+    } else if (intent === 'score' || intent === 'clearScore') {
+      const score = intent === 'score' ? Number(form.get('score')) : null;
+      await api.patch(`/calls/${id}/score`, { score });
+    } else throw new Error(`Неизвестное действие формы: ${intent}`);
     return { intent, error: null };
   } catch (err) {
     // Shown next to the button instead of replacing the page with ErrorPage.

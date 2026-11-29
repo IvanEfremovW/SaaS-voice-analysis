@@ -69,7 +69,7 @@ class FakeCalls extends CallRepository {
   override async create(metadata: CallMetadata, fileId: string): Promise<Call> {
     if (this.failCreate) throw this.failCreate;
     const status: Status = { id: 's1', value: 'UNREVIEWED', reviewerId: null, reviewedAt: null, createdAt: NOW, updatedAt: NOW };
-    const call: Call = { id: 'c1', ...metadata, fileId, status, rating: null, createdAt: NOW, updatedAt: NOW };
+    const call: Call = { id: 'c1', ...metadata, fileId, status, reviewerId: null, reviewScore: null, description: null, rating: null, createdAt: NOW, updatedAt: NOW };
     this.calls.set(call.id, call);
     log.push(`create call with ${fileId}`);
     return call;

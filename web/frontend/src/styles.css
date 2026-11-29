@@ -266,6 +266,32 @@ h2.spaced {
 }
 
 /* The checkbox column of the calls list, and the bar that changes the chosen calls */
+/* A page title with an action at the right */
+.title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* A link that looks like a button */
+a.button {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+  color: inherit;
+  text-decoration: none;
+}
+
+a.button:hover {
+  background: #eaeef2;
+}
+
+input.score {
+  width: 64px;
+}
+
 th.pick,
 td.pick {
   width: 24px;

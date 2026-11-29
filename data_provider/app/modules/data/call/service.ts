@@ -9,11 +9,12 @@ import type { StatusService } from '#app/modules/data/status/service.ts';
 import { transcriptionService } from '#app/modules/data/transcription/service.ts';
 import type { TranscriptionService } from '#app/modules/data/transcription/service.ts';
 import { CALL_DIRECTIONS, CallError } from './entity.ts';
-import type { Call, CallFilter, CallMetadata, CreateCallInput, Recording, UpdateCallInput } from './entity.ts';
+import type { AssignReviewerInput, Call, CallFilter, CallMetadata, CreateCallInput, Recording, UpdateCallInput } from './entity.ts';
 import { CallRepository } from './repository.ts';
 
 // Most calls whose status one request changes.
 const MAX_BATCH = 1000;
+const MAX_DESCRIPTION = 5000;
 
 export class CallService {
   #calls: CallRepository;
@@ -47,6 +48,9 @@ export class CallService {
   async list(filter: CallFilter = {}): Promise<Call[]> {
     if (filter.status !== undefined && !CALL_STATUSES.includes(filter.status)) {
       throw new CallError(400, `Поле "status" должно быть одним из: ${CALL_STATUSES.join(', ')}`);
+    }
+    if (filter.reviewerId !== undefined && (typeof filter.reviewerId !== 'string' || !filter.reviewerId)) {
+      throw new CallError(400, 'Поле "reviewerId" должно быть id пользователя или none');
     }
     for (const key of ['from', 'to'] as const) {
       if (filter[key] !== undefined && Number.isNaN(Date.parse(filter[key]))) {
@@ -86,13 +90,30 @@ export class CallService {
     return this.#statuses.update((await this.get(id)).status.id, input);
   }
 
+  /** One reviewer (or none) for many calls, in one write; gives how many calls were changed. */
+  async assignReviewer(input: AssignReviewerInput): Promise<number> {
+    if (typeof input !== 'object' || input === null) throw new CallError(400, 'Тело запроса должно быть JSON-объектом');
+    const { ids, reviewerId, onlyIfReviewerIn } = input;
+    checkIds(ids);
+    if (reviewerId !== null && (typeof reviewerId !== 'string' || !reviewerId)) {
+      throw new CallError(400, 'Поле "reviewerId" должно быть id пользователя или null');
+    }
+    const reviewerOrNobody = (id: unknown) => id === null || (typeof id === 'string' && id !== '');
+    if (onlyIfReviewerIn !== undefined && (!Array.isArray(onlyIfReviewerIn) || !onlyIfReviewerIn.every(reviewerOrNobody))) {
+      throw new CallError(400, 'Поле "onlyIfReviewerIn" должно быть списком id пользователей и null');
+    }
+    return this.#calls.assignReviewer({
+      ids: [...new Set(ids)],
+      reviewerId,
+      ...(onlyIfReviewerIn !== undefined && { onlyIfReviewerIn }),
+    });
+  }
+
   /** One status for many calls, in one write; unknown ids are skipped. Gives how many calls were changed. */
   async updateStatuses(input: UpdateStatusInput & { ids: string[] }): Promise<number> {
     if (typeof input !== 'object' || input === null) throw new CallError(400, 'Тело запроса должно быть JSON-объектом');
     const { ids, ...status } = input;
-    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_BATCH || !ids.every((id) => typeof id === 'string' && id)) {
-      throw new CallError(400, `Поле "ids" должно быть списком от 1 до ${MAX_BATCH} id звонков`);
-    }
+    checkIds(ids);
     return this.#statuses.updateForCalls([...new Set(ids)], status);
   }
 
@@ -113,6 +134,12 @@ export class CallService {
     for (const transcription of await this.#transcriptions.list(callId)) {
       await this.#transcriptions.delete(transcription.id);
     }
+  }
+}
+
+function checkIds(ids: unknown): asserts ids is string[] {
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_BATCH || !ids.every((id) => typeof id === 'string' && id)) {
+    throw new CallError(400, `Поле "ids" должно быть списком от 1 до ${MAX_BATCH} id звонков`);
   }
 }
 
@@ -149,6 +176,25 @@ function validate(input: UpdateCallInput, isCreate: boolean): UpdateCallInput {
       throw new CallError(400, 'Поле "durationSec" должно быть целым числом секунд');
     }
     result.durationSec = input.durationSec as number;
+  }
+  if (!isCreate && input.reviewScore !== undefined) {
+    const score = input.reviewScore;
+    if (score !== null && (!Number.isInteger(score) || score < 0 || score > 10)) {
+      throw new CallError(400, 'Поле "reviewScore" должно быть целым числом от 0 до 10 или null');
+    }
+    result.reviewScore = score;
+  }
+  if (!isCreate && input.description !== undefined) {
+    const { description } = input;
+    if (description !== null && typeof description !== 'string') {
+      throw new CallError(400, 'Поле "description" должно быть строкой или null');
+    }
+    // An empty description is none.
+    const text = description?.trim() || null;
+    if (text !== null && text.length > MAX_DESCRIPTION) {
+      throw new CallError(400, `Описание длиннее ${MAX_DESCRIPTION} символов`);
+    }
+    result.description = text;
   }
   return result;
 }

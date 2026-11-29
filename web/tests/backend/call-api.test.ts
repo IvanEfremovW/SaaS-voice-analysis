@@ -94,6 +94,41 @@ describe('call routes', () => {
     assert.deepEqual(setStatuses.mock.calls[0]?.arguments, [anna, body]);
   });
 
+  it('PATCH /api/calls/reviewer and /api/calls/:id/score act as the current user', async () => {
+    const setReviewer = mock.method(callService, 'setReviewer', async () => ({ updated: 1, skipped: 1 }));
+    const setScore = mock.method(callService, 'setReviewScore', async () => {});
+    const take = { ids: ['c1', 'c2'], action: 'take' };
+    const res = await fetch(`${base}/api/calls/reviewer`, { method: 'PATCH', body: JSON.stringify(take) });
+    assert.deepEqual(await res.json(), { updated: 1, skipped: 1 });
+    assert.deepEqual(setReviewer.mock.calls[0]?.arguments, [anna, take]);
+
+    const scored = await fetch(`${base}/api/calls/c1/score`, { method: 'PATCH', body: JSON.stringify({ score: 7 }) });
+    assert.equal(scored.status, 204);
+    assert.deepEqual(setScore.mock.calls[0]?.arguments, [anna, 'c1', { score: 7 }]);
+
+    const setDescription = mock.method(callService, 'setDescription', async () => {});
+    const body = { description: 'Заметка' };
+    const described = await fetch(`${base}/api/calls/c1/description`, { method: 'PATCH', body: JSON.stringify(body) });
+    assert.equal(described.status, 204);
+    assert.deepEqual(setDescription.mock.calls[0]?.arguments, [anna, 'c1', body]);
+  });
+
+  it('POST /api/calls streams the recording on, with the fields from the URL', async () => {
+    let received: { query: unknown; body: string; contentType: string } | undefined;
+    mock.method(callService, 'create', async (_: unknown, query: unknown, recording: { body: BodyInit; contentType: string }) => {
+      received = { query, body: await new Response(recording.body).text(), contentType: recording.contentType };
+      return { id: 'c9' } as Call;
+    });
+    const res = await fetch(`${base}/api/calls?userId=u2&name=call.wav`, {
+      method: 'POST',
+      body: 'RIFFdata',
+      headers: { 'Content-Type': 'audio/wav' },
+    });
+    assert.equal(res.status, 201);
+    assert.deepEqual(await res.json(), { call: { id: 'c9' } });
+    assert.deepEqual(received, { query: { userId: 'u2', name: 'call.wav' }, body: 'RIFFdata', contentType: 'audio/wav' });
+  });
+
   it('leaves other routes to the caller', async () => {
     await fetch(`${base}/api/users`);
     assert.equal(handled, false);
