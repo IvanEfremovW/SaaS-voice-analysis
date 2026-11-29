@@ -1,4 +1,4 @@
-"""Оценка транскрипта моделью: промпт администратора и его категории → оценка 0–10 по каждой категории и резюме."""
+"""Оценка транскрипта моделью: промт администратора и его категории → оценка 0–10 по каждой категории и резюме."""
 
 import json
 import re
@@ -54,11 +54,11 @@ def build_messages(transcript: str, prompt: Prompt) -> list[tuple[str, str]]:
 
 
 def evaluate_transcript(transcript: str, prompt: Prompt, llm: Runnable | None = None) -> Evaluation:
-    """Оценивает звонок по категориям промпта. Неверный ответ модель исправляет до ATTEMPTS раз, потом AnalysisFailure."""
+    """Оценивает звонок по категориям промта. Неверный ответ модель исправляет до ATTEMPTS раз, потом AnalysisFailure."""
     if not transcript.strip():
         raise AnalysisFailure("Транскрибация пустая: анализировать нечего")
     if not prompt.categories:
-        raise AnalysisFailure(f"У промпта «{prompt.name}» нет категорий: оценивать звонок не по чему")
+        raise AnalysisFailure(f"У промта «{prompt.name}» нет категорий: оценивать звонок не по чему")
 
     model = llm or get_llm()
     messages = build_messages(transcript, prompt)
@@ -98,7 +98,7 @@ def extract_json(text: str) -> dict[str, Any]:
 
 
 def check_answer(answer: dict[str, Any], prompt: Prompt) -> Evaluation:
-    """Ровно одна целая оценка 0–10 на каждую категорию промпта и непустое резюме."""
+    """Ровно одна целая оценка 0–10 на каждую категорию промта и непустое резюме."""
     exact = {category.name: category.name for category in prompt.categories}
     loose = {category.name.strip().casefold(): category.name for category in prompt.categories}
 

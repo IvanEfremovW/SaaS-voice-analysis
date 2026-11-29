@@ -1,4 +1,4 @@
-"""Выполнение задания ANALYSIS: транскрибация и промпт из data_provider → модель → анализ в data_provider."""
+"""Выполнение задания ANALYSIS: транскрибация и промт из data_provider → модель → анализ в data_provider."""
 
 import logging
 from collections.abc import Callable
@@ -68,7 +68,7 @@ def _analyse(task: ProviderTask, source: AnalysisSource, evaluate: Evaluate) -> 
         prompt = source.get_prompt(prompt_id)
     except DataProviderError as error:
         if error.status == 404:
-            raise AnalysisFailure(f"Промпт {prompt_id} удалён до начала анализа") from None
+            raise AnalysisFailure(f"Промт {prompt_id} удалён до начала анализа") from None
         raise
     document = source.get_transcription(task.call_id)
     if document is None:

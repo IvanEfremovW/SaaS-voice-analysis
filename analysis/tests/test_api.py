@@ -30,9 +30,9 @@ def test_a_chosen_prompt_is_used_instead_of_the_default():
 @pytest.mark.parametrize(
     ("source", "body", "status", "reason"),
     [
-        (FakeSource(), {"prompt_id": "nope"}, 422, "Промпта nope нет"),
+        (FakeSource(), {"prompt_id": "nope"}, 422, "Промта nope нет"),
         (FakeSource(), {"promptId": "p1"}, 422, "Неверные параметры анализа"),
-        (FakeSource(prompts={}), None, 409, "Промпта по умолчанию нет"),
+        (FakeSource(prompts={}), None, 409, "Промта по умолчанию нет"),
         (FakeSource(prompts={"p1": PROMPT.model_copy(update={"categories": []})}), None, 409, "нет категорий"),
     ],
 )

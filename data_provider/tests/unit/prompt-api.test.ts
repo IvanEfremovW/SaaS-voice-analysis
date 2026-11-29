@@ -72,10 +72,10 @@ describe('prompt routes', () => {
   });
 
   it('answers with the status of a PromptError, and 400 for a broken body', async () => {
-    mock.method(promptService, 'delete', async () => Promise.reject(new PromptError(409, 'Промпт по умолчанию нельзя удалить')));
+    mock.method(promptService, 'delete', async () => Promise.reject(new PromptError(409, 'Промт по умолчанию нельзя удалить')));
     const res = await send('DELETE', '/prompts/p1');
     assert.equal(res.status, 409);
-    assert.equal((await res.json()).error, 'Промпт по умолчанию нельзя удалить');
+    assert.equal((await res.json()).error, 'Промт по умолчанию нельзя удалить');
 
     const broken = await fetch(`${base}/prompts`, { method: 'POST', body: '{oops' });
     assert.equal(broken.status, 400);

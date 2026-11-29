@@ -30,7 +30,7 @@ export class AnalysisRepository {
           throw new AnalysisError(409, `У звонка ${callId} уже есть анализ`);
         // The service has checked them just before; one was deleted in between.
         case 'P2003':
-          throw new AnalysisError(409, `Звонок ${callId}, его транскрибация или промпт удалены во время сохранения анализа`);
+          throw new AnalysisError(409, `Звонок ${callId}, его транскрибация или промт удалены во время сохранения анализа`);
         default:
           throw err;
       }

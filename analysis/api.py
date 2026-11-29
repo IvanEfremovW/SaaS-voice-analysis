@@ -30,15 +30,15 @@ def create_app(source: AnalysisSource | None = None, queue: TaskQueue | None = N
         "/api/v1/calls/{call_id}/analysis", response_model=TaskAccepted, status_code=202,
         responses={
             400: {"description": "Звонка нет в data_provider"},
-            409: {"description": "У звонка нет транскрибации или есть незавершённое задание; нет промпта по умолчанию или у промпта нет категорий"},
-            422: {"description": "Неверное тело запроса или промпта с таким id нет"},
+            409: {"description": "У звонка нет транскрибации или есть незавершённое задание; нет промта по умолчанию или у промта нет категорий"},
+            422: {"description": "Неверное тело запроса или промта с таким id нет"},
             502: {"description": "data_provider недоступен"},
             503: {"description": "Очередь недоступна"},
         },
     )
     def request_analysis(call_id: str, body: dict[str, Any] | None = Body(default=None)) -> TaskAccepted:
         """
-        Новый анализ звонка. Тело необязательно: {"prompt_id": "..."} выбирает промпт, без него — промпт по умолчанию.
+        Новый анализ звонка. Тело необязательно: {"prompt_id": "..."} выбирает промт, без него — промт по умолчанию.
         Старый анализ звонка data_provider удаляет при создании задания.
         """
         try:
@@ -48,7 +48,7 @@ def create_app(source: AnalysisSource | None = None, queue: TaskQueue | None = N
 
         prompt = _find_prompt(task_source, request.prompt_id)
         if not prompt.categories:
-            raise HTTPException(409, f"У промпта «{prompt.name}» нет категорий: оценивать звонок не по чему")
+            raise HTTPException(409, f"У промта «{prompt.name}» нет категорий: оценивать звонок не по чему")
 
         try:
             task = task_source.create_task(call_id, "ANALYSIS", {"promptId": prompt.id})
@@ -74,9 +74,9 @@ def _find_prompt(source: AnalysisSource, prompt_id: str | None) -> Prompt:
         return source.get_prompt(prompt_id) if prompt_id else source.get_default_prompt()
     except DataProviderError as error:
         if error.status == 404 and prompt_id:
-            raise HTTPException(422, f"Промпта {prompt_id} нет") from None
+            raise HTTPException(422, f"Промта {prompt_id} нет") from None
         if error.status == 404:
-            raise HTTPException(409, "Промпта по умолчанию нет: сначала администратор должен создать промпт") from None
+            raise HTTPException(409, "Промта по умолчанию нет: сначала администратор должен создать промт") from None
         raise HTTPException(502 if error.temporary else error.status, str(error)) from None
     except httpx.TransportError:
         raise HTTPException(502, "data_provider недоступен") from None

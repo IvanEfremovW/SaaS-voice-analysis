@@ -38,7 +38,7 @@ export class AnalysisService {
 
     if (promptId !== null) {
       await this.#prompts.get(promptId).catch((err) => {
-        throw err instanceof PromptError && err.status === 404 ? new AnalysisError(400, `Промпта ${promptId} нет`) : err;
+        throw err instanceof PromptError && err.status === 404 ? new AnalysisError(400, `Промта ${promptId} нет`) : err;
       });
     }
     const [transcription] = await this.#transcriptions.list(callId);

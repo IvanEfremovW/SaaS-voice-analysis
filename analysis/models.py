@@ -42,7 +42,7 @@ class Prompt(BaseModel):
 
 
 class AnalysisRequest(BaseModel):
-    """Тело запроса на анализ; без prompt_id звонок оценивается по промпту по умолчанию."""
+    """Тело запроса на анализ; без prompt_id звонок оценивается по промту по умолчанию."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -61,7 +61,7 @@ class CategoryScore(BaseModel):
 
 
 class Evaluation(BaseModel):
-    """Ответ модели после проверки: по одной оценке на каждую категорию промпта, в их порядке."""
+    """Ответ модели после проверки: по одной оценке на каждую категорию промта, в их порядке."""
 
     scores: list[CategoryScore]
     summary: str

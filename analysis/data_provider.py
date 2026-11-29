@@ -1,4 +1,4 @@
-"""HTTP-адаптер data_provider: задания, промпты, транскрибации и анализы."""
+"""HTTP-адаптер data_provider: задания, промты, транскрибации и анализы."""
 
 from typing import Any
 from urllib.parse import quote

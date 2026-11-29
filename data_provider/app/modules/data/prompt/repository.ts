@@ -152,9 +152,9 @@ function errorCode(err: unknown): string | undefined {
 
 /** The prompt's name is its only unique field besides the id. */
 function translate(err: unknown, name: string | undefined): unknown {
-  return errorCode(err) === 'P2002' ? new PromptError(409, `Промпт «${name}» уже есть`) : err;
+  return errorCode(err) === 'P2002' ? new PromptError(409, `Промт «${name}» уже есть`) : err;
 }
 
 function translateCategory(err: unknown, name: string | undefined): unknown {
-  return errorCode(err) === 'P2002' ? new PromptError(409, `В промпте уже есть категория «${name}»`) : err;
+  return errorCode(err) === 'P2002' ? new PromptError(409, `В промте уже есть категория «${name}»`) : err;
 }

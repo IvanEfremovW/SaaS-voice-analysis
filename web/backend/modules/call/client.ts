@@ -1,7 +1,16 @@
 import type { DataProvider } from '#backend/infrastructure/data-provider.ts';
-import type { ProviderCall, ProviderCallFilter, ProviderFile, ProviderTask, ProviderTranscription } from './types.ts';
+import type { CallStatus } from './entity.ts';
+import type {
+  ProviderAnalysis,
+  ProviderCall,
+  ProviderCallFilter,
+  ProviderFile,
+  ProviderTask,
+  ProviderTranscription,
+  ProviderTranscriptionDocument,
+} from './types.ts';
 
-/** The routes of data_provider for calls, their files, transcriptions and tasks. */
+/** The routes of data_provider for calls, their files, transcriptions, analyses and tasks. */
 export class CallClient {
   #dataProvider: DataProvider;
 
@@ -32,6 +41,22 @@ export class CallClient {
       callId,
     });
     return transcriptions[0] ?? null;
+  }
+
+  /** The transcription's JSON. */
+  async getTranscriptionDocument(transcriptionId: string): Promise<ProviderTranscriptionDocument> {
+    return this.#dataProvider.get<ProviderTranscriptionDocument>(`/transcriptions/${encodeURIComponent(transcriptionId)}/content`);
+  }
+
+  /** Null if the call has no analysis. */
+  async findAnalysis(callId: string): Promise<ProviderAnalysis | null> {
+    const { analyses } = await this.#dataProvider.get<{ analyses: ProviderAnalysis[] }>('/analyses', { callId });
+    return analyses[0] ?? null;
+  }
+
+  /** REVIEWED needs the reviewer; UNREVIEWED clears them. */
+  async updateStatus(callId: string, value: CallStatus, reviewerId?: string): Promise<void> {
+    await this.#dataProvider.send('PATCH', `/calls/${encodeURIComponent(callId)}/status`, { value, reviewerId });
   }
 
   /** The newest task of this type of the call; null if there was none. */

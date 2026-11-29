@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Form, Link, useLoaderData, useSearchParams } from 'react-router';
 import type { CallSort } from '#backend/modules/call/entity.ts';
 import { StatusBadge } from '#frontend/components/StatusBadge.tsx';
-import { DIRECTION_LABELS, formatDate, formatDuration } from '#frontend/format.ts';
+import { DIRECTION_LABELS, STATUS_LABELS, formatDate, formatDuration, formatRating } from '#frontend/format.ts';
 import type { callsLoader } from './route.ts';
 
 export function CallsPage() {
@@ -38,6 +38,14 @@ export function CallsPage() {
           </select>
         </label>
         <label>
+          Статус
+          <select name="status" defaultValue={value('status')}>
+            <option value="">Все</option>
+            <option value="UNREVIEWED">{STATUS_LABELS.UNREVIEWED}</option>
+            <option value="REVIEWED">{STATUS_LABELS.REVIEWED}</option>
+          </select>
+        </label>
+        <label>
           С
           <input type="date" name="from" defaultValue={value('from')} />
         </label>
@@ -61,9 +69,10 @@ export function CallsPage() {
               <SortableTh column="startedAt">Дата</SortableTh>
               <SortableTh column="userName">Сотрудник</SortableTh>
               <SortableTh column="clientPhone">Клиент</SortableTh>
-              <SortableTh column="direction">Направление</SortableTh>
+              <th>Направление</th>
               <SortableTh column="durationSec">Длительность</SortableTh>
-              <SortableTh column="status">Статус</SortableTh>
+              <SortableTh column="rating">Рейтинг</SortableTh>
+              <th>Статус</th>
             </tr>
           </thead>
           <tbody>
@@ -76,6 +85,7 @@ export function CallsPage() {
                 <td>{call.clientPhone}</td>
                 <td>{DIRECTION_LABELS[call.direction]}</td>
                 <td>{formatDuration(call.durationSec)}</td>
+                <td>{call.rating === null ? <span className="muted">—</span> : formatRating(call.rating)}</td>
                 <td>
                   <StatusBadge status={call.status} />
                 </td>

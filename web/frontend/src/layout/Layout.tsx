@@ -28,6 +28,9 @@ export function Layout() {
               <li>
                 <NavLink to="/users">Пользователи</NavLink>
               </li>
+              <li>
+                <NavLink to="/prompts">Промты</NavLink>
+              </li>
             </ul>
           </>
         )}

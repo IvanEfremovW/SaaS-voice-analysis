@@ -136,12 +136,14 @@ services:
       PORT: 8040
       DATA_PROVIDER_URL: http://data_provider:8030
       TRANSCRIPTION_URL: http://transcription_api:8003
+      ANALYSIS_URL: http://analysis_api:8004
       CURRENT_USER_EMAIL: ${CURRENT_USER_EMAIL:?set it in the env file}
     ports:
       - "${WEB_HOST_IP:-127.0.0.1}:${WEB_HOST_PORT:-8040}:8040"
     depends_on:
       - data_provider
       - transcription_api
+      - analysis_api
 
 volumes:
   postgres_data:

@@ -50,12 +50,12 @@ class FakeSource:
 
     def get_prompt(self, prompt_id: str) -> Prompt:
         if prompt_id not in self.prompts:
-            raise DataProviderError(404, f"Промпт {prompt_id} не найден")
+            raise DataProviderError(404, f"Промт {prompt_id} не найден")
         return self.prompts[prompt_id]
 
     def get_default_prompt(self) -> Prompt:
         if not self.prompts:
-            raise DataProviderError(404, "Промпта по умолчанию нет")
+            raise DataProviderError(404, "Промта по умолчанию нет")
         return next(iter(self.prompts.values()))
 
     def get_transcription(self, call_id: str) -> dict[str, Any] | None:

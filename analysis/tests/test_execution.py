@@ -29,7 +29,7 @@ def test_task_saves_the_analysis_and_succeeds():
     [
         (FakeSource(make_task(type="TRANSCRIPTION")), "только задания ANALYSIS"),
         (FakeSource(make_task(metadata={})), 'нет "promptId"'),
-        (FakeSource(prompts={}), "Промпт p1 удалён до начала анализа"),
+        (FakeSource(prompts={}), "Промт p1 удалён до начала анализа"),
         (FakeSource(document=None), "У звонка нет транскрибации"),
     ],
 )

@@ -4,13 +4,16 @@ import type { User } from '#backend/modules/user/entity.ts';
 import { api } from '#frontend/api.ts';
 import { CallsPage } from './CallsPage.tsx';
 
+const SORTS: CallSort[] = ['startedAt', 'userName', 'clientPhone', 'durationSec', 'rating'];
+
 /**
  * Gets the calls, filtered and sorted as the URL says (/calls?userId=...&sort=durationSec&order=asc),
  * and the employees for the filter. Runs before the page is drawn, and again whenever the URL changes.
  */
 export async function callsLoader({ request }: LoaderFunctionArgs) {
   const query = new URL(request.url).searchParams;
-  const sort = (query.get('sort') || 'startedAt') as CallSort;
+  // An unknown sort (e.g. an old link sorted by direction) falls back to the newest first.
+  const sort = SORTS.find((column) => column === query.get('sort')) ?? 'startedAt';
   const order = query.get('order') === 'asc' ? 'asc' : 'desc';
   const from = query.get('from');
   const to = query.get('to');
@@ -19,6 +22,7 @@ export async function callsLoader({ request }: LoaderFunctionArgs) {
     api.get<{ calls: Call[] }>('/calls', {
       userId: query.get('userId') ?? undefined,
       direction: query.get('direction') ?? undefined,
+      status: query.get('status') ?? undefined,
       // The form gives days ("2026-11-24") of the browser's time zone; "to" includes its whole day.
       from: from ? startOfDay(from, 0) : undefined,
       to: to ? startOfDay(to, 1) : undefined,

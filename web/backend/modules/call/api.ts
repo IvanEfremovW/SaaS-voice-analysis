@@ -1,13 +1,17 @@
-// GET  /api/calls?userId=&direction=&from=&to=&sort=&order=  -> { calls }
-// GET  /api/calls/:id                  -> { call }  (with its recording and transcription)
-// GET  /api/calls/:id/recording        -> the recording file
-// GET  /api/calls/:id/transcription    -> the transcription file
-// POST /api/calls/:id/transcription    -> 204  (deletes the old transcription and asks for a new one)
+// GET   /api/calls?userId=&direction=&status=&from=&to=&sort=&order=  -> { calls }
+//       sort: startedAt (default), userName, clientPhone, durationSec or rating (calls without one go last)
+// GET   /api/calls/:id                  -> { call }  (with its recording, transcription, analysis and review)
+// GET   /api/calls/:id/recording        -> the recording file
+// GET   /api/calls/:id/transcription    -> the transcription file
+// POST  /api/calls/:id/transcription    -> 204  (deletes the old transcription and its analysis, asks for a new one)
+// POST  /api/calls/:id/analysis         -> 204  (deletes the old analysis, asks for a new one with the default prompt)
+// PATCH /api/calls/:id/status  { status: "REVIEWED" | "UNREVIEWED" }  -> 204  (admins only)
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleRoutes, sendFile, sendJson } from '#backend/infrastructure/http.ts';
+import { handleRoutes, readJson, sendFile, sendJson } from '#backend/infrastructure/http.ts';
 import type { Route } from '#backend/infrastructure/http.ts';
-import type { CallQuery } from './entity.ts';
+import { userService } from '#backend/modules/user/service.ts';
+import type { CallQuery, CallStatus } from './entity.ts';
 import { callService } from './service.ts';
 
 const routes: Route[] = [
@@ -40,6 +44,23 @@ const routes: Route[] = [
     pattern: /^\/api\/calls\/([^/]+)\/transcription$/,
     handler: async (_, res, __, id) => {
       await callService.requestTranscription(id);
+      res.writeHead(204).end();
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/calls\/([^/]+)\/analysis$/,
+    handler: async (_, res, __, id) => {
+      await callService.requestAnalysis(id);
+      res.writeHead(204).end();
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: /^\/api\/calls\/([^/]+)\/status$/,
+    handler: async (req, res, _, id) => {
+      const { status } = await readJson<{ status: CallStatus }>(req);
+      await callService.setStatus(await userService.current(req), id, status);
       res.writeHead(204).end();
     },
   },

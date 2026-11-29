@@ -34,7 +34,7 @@ export class PromptService {
 
   /** The prompt new analyses are made with. */
   async getDefault(): Promise<Prompt> {
-    return (await this.#prompts.findDefault()) ?? fail(404, 'Промпта по умолчанию нет: сначала создайте промпт');
+    return (await this.#prompts.findDefault()) ?? fail(404, 'Промта по умолчанию нет: сначала создайте промт');
   }
 
   async list(): Promise<Prompt[]> {
@@ -51,7 +51,7 @@ export class PromptService {
     if (input.name !== undefined) change.name = requiredText(input.name, 'name');
     if (input.text !== undefined) change.text = checkText(input.text, 'text');
     if (input.isDefault !== undefined && input.isDefault !== true) {
-      fail(400, 'Поле "isDefault" может быть только true: промпт перестаёт быть промптом по умолчанию, когда им становится другой');
+      fail(400, 'Поле "isDefault" может быть только true: промт перестаёт быть промтом по умолчанию, когда им становится другой');
     }
 
     const prompt = (await this.#prompts.update(id, change)) ?? notFound(id);
@@ -62,7 +62,7 @@ export class PromptService {
   /** Analyses made with the prompt stay, without a prompt. */
   async delete(id: string): Promise<void> {
     if ((await this.get(id)).isDefault) {
-      fail(409, 'Промпт по умолчанию нельзя удалить: сначала сделайте промптом по умолчанию другой');
+      fail(409, 'Промт по умолчанию нельзя удалить: сначала сделайте промтом по умолчанию другой');
     }
     if (!(await this.#prompts.delete(id))) notFound(id);
   }
@@ -122,11 +122,11 @@ function requiredText(value: unknown, field: string): string {
 }
 
 function notFound(id: string): never {
-  return fail(404, `Промпт ${id} не найден`);
+  return fail(404, `Промт ${id} не найден`);
 }
 
 function categoryNotFound(promptId: string, id: string): never {
-  return fail(404, `У промпта ${promptId} нет категории ${id}`);
+  return fail(404, `У промта ${promptId} нет категории ${id}`);
 }
 
 function fail(status: number, message: string): never {

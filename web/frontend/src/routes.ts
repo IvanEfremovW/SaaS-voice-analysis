@@ -7,6 +7,8 @@ import { Layout } from '#frontend/layout/Layout.tsx';
 import { PageLoader } from '#frontend/layout/PageLoader.tsx';
 import { callRoute } from '#frontend/pages/call/route.ts';
 import { callsRoute } from '#frontend/pages/calls/route.ts';
+import { promptRoute } from '#frontend/pages/prompt/route.ts';
+import { promptsRoute } from '#frontend/pages/prompts/route.ts';
 import { userRoute } from '#frontend/pages/user/route.ts';
 import { usersRoute } from '#frontend/pages/users/route.ts';
 
@@ -31,6 +33,8 @@ export const routes: RouteObject[] = [
           callRoute,
           userRoute,
           usersRoute,
+          promptsRoute,
+          promptRoute,
           {
             path: '*',
             loader: () => {

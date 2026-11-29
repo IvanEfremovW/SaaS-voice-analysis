@@ -1,59 +1,109 @@
 import { dataProvider } from '#backend/infrastructure/data-provider.ts';
 import { HttpError } from '#backend/infrastructure/http.ts';
-import { transcriptionApi } from '#backend/infrastructure/transcription.ts';
-import type { TranscriptionApi } from '#backend/infrastructure/transcription.ts';
+import { analysisModule, transcriptionModule } from '#backend/infrastructure/processing.ts';
+import type { ProcessingModule } from '#backend/infrastructure/processing.ts';
+import { PromptClient } from '#backend/modules/prompt/client.ts';
+import type { User } from '#backend/modules/user/entity.ts';
 import { userService } from '#backend/modules/user/service.ts';
 import type { UserService } from '#backend/modules/user/service.ts';
 import { CallClient } from './client.ts';
-import type { Call, CallDetails, CallDirection, CallQuery, CallSort, FileInfo, TaskInfo } from './entity.ts';
-import type { ProviderCall, ProviderFile, ProviderTask } from './types.ts';
+import type {
+  AnalysisInfo,
+  Call,
+  CallDetails,
+  CallDirection,
+  CallQuery,
+  CallSort,
+  CallStatus,
+  FileInfo,
+  TaskInfo,
+  TranscriptLine,
+} from './entity.ts';
+import type { ProviderAnalysis, ProviderCall, ProviderFile, ProviderTask, ProviderTranscriptionDocument } from './types.ts';
 
-const SORTS: CallSort[] = ['startedAt', 'userName', 'clientPhone', 'direction', 'durationSec', 'status'];
+const SORTS: CallSort[] = ['startedAt', 'userName', 'clientPhone', 'durationSec', 'rating'];
 const DIRECTIONS: CallDirection[] = ['INCOMING', 'OUTGOING'];
+const STATUSES: CallStatus[] = ['UNREVIEWED', 'REVIEWED'];
 
 export class CallService {
   #calls: CallClient;
   #users: UserService;
-  #transcription: TranscriptionApi;
+  #prompts: PromptClient;
+  #transcription: ProcessingModule;
+  #analysis: ProcessingModule;
 
-  constructor(calls: CallClient, users: UserService, transcription: TranscriptionApi) {
+  constructor(
+    calls: CallClient,
+    users: UserService,
+    prompts: PromptClient,
+    transcription: ProcessingModule,
+    analysis: ProcessingModule,
+  ) {
     this.#calls = calls;
     this.#users = users;
+    this.#prompts = prompts;
     this.#transcription = transcription;
+    this.#analysis = analysis;
   }
 
-  /** Calls with the names of their employees, filtered and sorted (newest first if no sort is given). */
-  async list({ userId, direction, from, to, sort = 'startedAt', order = 'desc' }: CallQuery = {}): Promise<Call[]> {
+  /**
+   * Calls with the names of their employees, filtered and sorted (newest first if no sort is given).
+   * Calls without a rating come last, whichever the order.
+   */
+  async list({ userId, direction, status, from, to, sort = 'startedAt', order = 'desc' }: CallQuery = {}): Promise<Call[]> {
     if (direction !== undefined && !DIRECTIONS.includes(direction)) {
       throw new HttpError(400, `Поле "direction" должно быть одним из: ${DIRECTIONS.join(', ')}`);
+    }
+    if (status !== undefined && !STATUSES.includes(status)) {
+      throw new HttpError(400, `Поле "status" должно быть одним из: ${STATUSES.join(', ')}`);
     }
     if (!SORTS.includes(sort)) throw new HttpError(400, `Поле "sort" должно быть одним из: ${SORTS.join(', ')}`);
     if (order !== 'asc' && order !== 'desc') throw new HttpError(400, 'Поле "order" должно быть asc или desc');
 
-    const [calls, users] = await Promise.all([this.#calls.list({ userId, from, to }), this.#users.list()]);
+    // data_provider filters by employee, status and period; it doesn't know directions.
+    const [calls, users] = await Promise.all([this.#calls.list({ userId, status, from, to }), this.#users.list()]);
     const names = new Map(users.map((user) => [user.id, user.name]));
+    const sign = order === 'asc' ? 1 : -1;
     return calls
       .filter((call) => direction === undefined || call.direction === direction)
       .map((call) => toCall(call, names.get(call.userId) ?? '—'))
-      .sort((a, b) => compare(a[sort], b[sort]) * (order === 'asc' ? 1 : -1));
+      .sort((a, b) => {
+        const [x, y] = [a[sort], b[sort]];
+        if (x === null || y === null) return (x === null ? 1 : 0) - (y === null ? 1 : 0);
+        return compare(x, y) * sign;
+      });
   }
 
-  /** The call with its employee, recording, transcription and the latest run of the transcription. */
+  /** The call with its employee, review, recording, and its transcription and analysis with their latest runs. */
   async get(id: string): Promise<CallDetails> {
     const call = await this.#calls.get(id);
-    const [user, recording, transcription, task] = await Promise.all([
-      this.#users.get(call.userId),
+    const [users, recording, transcription, transcriptionTask, analysis, analysisTask] = await Promise.all([
+      this.#users.list(),
       this.#calls.getFile(call.fileId),
       this.#calls.findTranscription(id),
       this.#calls.lastTask(id, 'TRANSCRIPTION'),
+      this.#calls.findAnalysis(id),
+      this.#calls.lastTask(id, 'ANALYSIS'),
     ]);
-    const transcriptionFile = transcription && (await this.#calls.getFile(transcription.fileId));
+    const names = new Map(users.map((user) => [user.id, user.name]));
+    const [transcriptionFile, document] = transcription
+      ? await Promise.all([this.#calls.getFile(transcription.fileId), this.#calls.getTranscriptionDocument(transcription.id)])
+      : [null, null];
+    const { reviewerId, reviewedAt } = call.status;
     return {
-      ...toCall(call, user.name),
+      ...toCall(call, names.get(call.userId) ?? '—'),
+      review: reviewedAt ? { reviewerName: (reviewerId && names.get(reviewerId)) || null, reviewedAt } : null,
       recording: toFileInfo(recording),
-      transcription:
-        transcription && transcriptionFile && { createdAt: transcription.createdAt, file: toFileInfo(transcriptionFile) },
-      transcriptionTask: task && toTaskInfo(task),
+      transcription: transcription &&
+        transcriptionFile &&
+        document && {
+          createdAt: transcription.createdAt,
+          file: toFileInfo(transcriptionFile),
+          lines: toLines(document),
+        },
+      transcriptionTask: transcriptionTask && toTaskInfo(transcriptionTask),
+      analysis: analysis && (await this.#toAnalysisInfo(analysis)),
+      analysisTask: analysisTask && toTaskInfo(analysisTask),
     };
   }
 
@@ -71,6 +121,34 @@ export class CallService {
   async requestTranscription(id: string): Promise<void> {
     await this.#transcription.request(id);
   }
+
+  /** Same for the analysis, made with the default prompt. */
+  async requestAnalysis(id: string): Promise<void> {
+    await this.#analysis.request(id);
+  }
+
+  /** Only an admin reviews calls; REVIEWED records them as the reviewer. */
+  async setStatus(by: User, id: string, status: CallStatus): Promise<void> {
+    if (by.role !== 'ADMIN') throw new HttpError(403, 'Отмечать звонки проверенными может только администратор');
+    if (!STATUSES.includes(status)) throw new HttpError(400, `Поле "status" должно быть одним из: ${STATUSES.join(', ')}`);
+    await this.#calls.updateStatus(id, status, status === 'REVIEWED' ? by.id : undefined);
+  }
+
+  async #toAnalysisInfo(analysis: ProviderAnalysis): Promise<AnalysisInfo> {
+    // Deleting a prompt clears promptId, so a set one still exists; a failed lookup only loses the name.
+    const prompt = analysis.promptId && (await this.#prompts.get(analysis.promptId).catch(() => null));
+    return {
+      rating: analysis.rating,
+      scores: analysis.scores.map(({ category, score, comment }) => ({
+        category,
+        score,
+        comment: typeof comment === 'string' ? comment : '',
+      })),
+      summary: analysis.summary,
+      promptName: prompt ? prompt.name : null,
+      createdAt: analysis.createdAt,
+    };
+  }
 }
 
 function toCall(call: ProviderCall, userName: string): Call {
@@ -83,8 +161,22 @@ function toCall(call: ProviderCall, userName: string): Call {
     startedAt: call.startedAt,
     durationSec: call.durationSec,
     status: call.status.value,
-    error: call.status.error,
+    rating: call.rating,
   };
+}
+
+/** The phrases with their times; without phrases, the whole text as one line. */
+function toLines(document: ProviderTranscriptionDocument): TranscriptLine[] {
+  const utterances = Array.isArray(document.utterances) ? document.utterances : [];
+  const lines = utterances
+    .map((utterance: { start?: unknown; text?: unknown }) => ({
+      start: typeof utterance?.start === 'number' ? utterance.start : null,
+      text: typeof utterance?.text === 'string' ? utterance.text.trim() : '',
+    }))
+    .filter((line) => line.text);
+  if (lines.length > 0) return lines;
+  const text = typeof document.text === 'string' ? document.text.trim() : '';
+  return text ? [{ start: null, text }] : [];
 }
 
 function toFileInfo(file: ProviderFile): FileInfo {
@@ -105,4 +197,10 @@ function compare(a: string | number, b: string | number): number {
   return typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'ru');
 }
 
-export const callService = new CallService(new CallClient(dataProvider), userService, transcriptionApi);
+export const callService = new CallService(
+  new CallClient(dataProvider),
+  userService,
+  new PromptClient(dataProvider),
+  transcriptionModule,
+  analysisModule,
+);

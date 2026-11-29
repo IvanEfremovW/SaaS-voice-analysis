@@ -49,7 +49,7 @@ class FakePrompts extends PromptService {
     super({} as never);
   }
   override async get(id: string): Promise<Prompt> {
-    if (id !== 'p1') throw new PromptError(404, `Промпт ${id} не найден`);
+    if (id !== 'p1') throw new PromptError(404, `Промт ${id} не найден`);
     return { id } as Prompt;
   }
 }

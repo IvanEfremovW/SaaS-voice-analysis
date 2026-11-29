@@ -2,10 +2,22 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { DataProvider } from '#backend/infrastructure/data-provider.ts';
 import { HttpError } from '#backend/infrastructure/http.ts';
-import { TranscriptionApi } from '#backend/infrastructure/transcription.ts';
+import { ProcessingModule } from '#backend/infrastructure/processing.ts';
 import { CallClient } from '#backend/modules/call/client.ts';
+import type { CallStatus } from '#backend/modules/call/entity.ts';
 import { CallService } from '#backend/modules/call/service.ts';
-import type { ProviderCall, ProviderCallFilter, ProviderFile, ProviderTask, ProviderTranscription } from '#backend/modules/call/types.ts';
+import type {
+  ProviderAnalysis,
+  ProviderCall,
+  ProviderCallFilter,
+  ProviderFile,
+  ProviderTask,
+  ProviderTranscription,
+  ProviderTranscriptionDocument,
+} from '#backend/modules/call/types.ts';
+import { PromptClient } from '#backend/modules/prompt/client.ts';
+import type { ProviderPrompt } from '#backend/modules/prompt/types.ts';
+import type { User } from '#backend/modules/user/entity.ts';
 import { UserClient } from '#backend/modules/user/client.ts';
 import { UserService } from '#backend/modules/user/service.ts';
 import type { ProviderUser } from '#backend/modules/user/types.ts';
@@ -21,20 +33,45 @@ function providerCall(fields: Partial<ProviderCall>): ProviderCall {
     startedAt: '2026-11-01T06:00:00.000Z',
     durationSec: 95,
     fileId: 'f1',
-    status: { value: 'TRANSCRIBED', error: null },
+    status: { value: 'UNREVIEWED', reviewerId: null, reviewedAt: null },
+    rating: null,
+    ...fields,
+  };
+}
+
+function providerTask(fields: Partial<ProviderTask>): ProviderTask {
+  return {
+    id: 'task0',
+    callId: 'c1',
+    type: 'TRANSCRIPTION',
+    status: 'FAILED',
+    error: 'Whisper crashed',
+    createdAt: '2026-11-04T00:00:00.000Z',
+    startedAt: '2026-11-04T00:00:01.000Z',
+    finishedAt: '2026-11-04T00:00:05.000Z',
     ...fields,
   };
 }
 
 class FakeCallClient extends CallClient {
   calls = [
-    providerCall({ id: 'c1', userId: 'u1', startedAt: '2026-11-03T06:00:00.000Z', durationSec: 95 }),
+    providerCall({ id: 'c1', userId: 'u1', startedAt: '2026-11-03T06:00:00.000Z', durationSec: 95, rating: 0.5 }),
     providerCall({ id: 'c2', userId: 'u2', startedAt: '2026-11-02T06:00:00.000Z', durationSec: 30, direction: 'OUTGOING' }),
-    providerCall({ id: 'c3', userId: 'gone', startedAt: '2026-11-01T06:00:00.000Z', durationSec: 60 }),
+    providerCall({ id: 'c3', userId: 'gone', startedAt: '2026-11-01T06:00:00.000Z', durationSec: 60, rating: 0.9 }),
   ];
   transcription: ProviderTranscription | null = { id: 't1', callId: 'c1', fileId: 'f2', createdAt: '2026-11-04T00:00:00.000Z' };
+  document: ProviderTranscriptionDocument = {
+    text: 'Здравствуйте! Компания «Окна Плюс».',
+    utterances: [
+      { text: 'Здравствуйте!', start: 0.4, end: 1.2 },
+      { text: ' Компания «Окна Плюс». ', start: 2.1, end: 4 },
+      { text: '  ', start: 5, end: 5.5 },
+    ],
+  };
+  analysis: ProviderAnalysis | null = null;
+  tasks: Partial<Record<ProviderTask['type'], ProviderTask>> = {};
   filters: ProviderCallFilter[] = [];
-  log: string[] = [];
+  statuses: string[] = [];
 
   constructor() {
     super(dataProvider);
@@ -52,28 +89,35 @@ class FakeCallClient extends CallClient {
   override async findTranscription(): Promise<ProviderTranscription | null> {
     return this.transcription;
   }
-  override async lastTask(): Promise<ProviderTask | null> {
-    return this.task;
+  override async getTranscriptionDocument(): Promise<ProviderTranscriptionDocument> {
+    return this.document;
   }
-  task: ProviderTask | null = null;
+  override async findAnalysis(): Promise<ProviderAnalysis | null> {
+    return this.analysis;
+  }
+  override async lastTask(_: string, type: ProviderTask['type']): Promise<ProviderTask | null> {
+    return this.tasks[type] ?? null;
+  }
+  override async updateStatus(callId: string, value: CallStatus, reviewerId?: string): Promise<void> {
+    this.statuses.push(`${callId}: ${value}${reviewerId ? ` by ${reviewerId}` : ''}`);
+  }
 }
 
-const task: ProviderTask = {
-  id: 'task0',
-  callId: 'c1',
-  type: 'TRANSCRIPTION',
-  status: 'FAILED',
-  error: 'Whisper crashed',
-  createdAt: '2026-11-04T00:00:00.000Z',
-  startedAt: '2026-11-04T00:00:01.000Z',
-  finishedAt: '2026-11-04T00:00:05.000Z',
-};
+class FakePromptClient extends PromptClient {
+  constructor() {
+    super(dataProvider);
+  }
+  override async get(id: string): Promise<ProviderPrompt> {
+    if (id !== 'p1') throw new HttpError(404, `Промт ${id} не найден`);
+    return { id, name: 'Продажи', text: '', isDefault: true, categories: [], updatedAt: '2026-11-04T00:00:00.000Z' };
+  }
+}
 
-class FakeTranscriptionApi extends TranscriptionApi {
+class FakeModule extends ProcessingModule {
   requested: string[] = [];
   failure: HttpError | null = null;
-  constructor() {
-    super('http://transcription');
+  constructor(step: string) {
+    super('http://module', step, 'Модуль');
   }
   override async request(callId: string): Promise<void> {
     if (this.failure) throw this.failure;
@@ -81,35 +125,38 @@ class FakeTranscriptionApi extends TranscriptionApi {
   }
 }
 
+const users: ProviderUser[] = [
+  { id: 'u1', name: 'Анна', email: 'anna@example.com', role: 'ADMIN' },
+  { id: 'u2', name: 'Борис', email: 'boris@example.com', role: 'USER' },
+];
+const [anna, boris] = users as [User, User];
+
 class FakeUserClient extends UserClient {
-  users: ProviderUser[] = [
-    { id: 'u1', name: 'Анна', email: 'anna@example.com', role: 'ADMIN' },
-    { id: 'u2', name: 'Борис', email: 'boris@example.com', role: 'USER' },
-  ];
   constructor() {
     super(dataProvider);
   }
   override async list(): Promise<ProviderUser[]> {
-    return this.users;
-  }
-  override async get(id: string): Promise<ProviderUser> {
-    return this.users.find((user) => user.id === id)!;
+    return users;
   }
 }
 
 function setup() {
   const calls = new FakeCallClient();
-  const transcription = new FakeTranscriptionApi();
-  const service = new CallService(calls, new UserService(new FakeUserClient(), 'anna@example.com'), transcription);
-  return { calls, transcription, service };
+  const transcription = new FakeModule('transcription');
+  const analysis = new FakeModule('analysis');
+  const userService = new UserService(new FakeUserClient(), 'anna@example.com');
+  const service = new CallService(calls, userService, new FakePromptClient(), transcription, analysis);
+  return { calls, transcription, analysis, service };
 }
+
+const isHttpError = (status: number) => (err: HttpError) => err.status === status;
 
 describe('CallService.list', () => {
   it('adds the names of the employees, newest call first', async () => {
     const { calls, service } = setup();
     const list = await service.list({ userId: 'u1', from: '2026-11-01T00:00:00.000Z' });
 
-    assert.deepEqual(calls.filters, [{ userId: 'u1', from: '2026-11-01T00:00:00.000Z', to: undefined }]);
+    assert.deepEqual(calls.filters, [{ userId: 'u1', status: undefined, from: '2026-11-01T00:00:00.000Z', to: undefined }]);
     assert.deepEqual(
       list.map((call) => [call.id, call.userName]),
       [
@@ -126,8 +173,8 @@ describe('CallService.list', () => {
       direction: 'INCOMING',
       startedAt: '2026-11-03T06:00:00.000Z',
       durationSec: 95,
-      status: 'TRANSCRIBED',
-      error: null,
+      status: 'UNREVIEWED',
+      rating: 0.5,
     });
   });
 
@@ -146,25 +193,49 @@ describe('CallService.list', () => {
     );
   });
 
-  it('refuses an unknown sort, order or direction', async () => {
+  it('sorts by rating with the calls without one last, whichever the order', async () => {
     const { service } = setup();
-    for (const query of [{ sort: 'fileId' }, { order: 'up' }, { direction: 'SIDEWAYS' }]) {
-      await assert.rejects(service.list(query as never), (err: HttpError) => err.status === 400);
+    assert.deepEqual((await service.list({ sort: 'rating', order: 'desc' })).map((call) => call.id), ['c3', 'c1', 'c2']);
+    assert.deepEqual((await service.list({ sort: 'rating', order: 'asc' })).map((call) => call.id), ['c1', 'c3', 'c2']);
+  });
+
+  it('leaves the status filter to data_provider', async () => {
+    const { calls, service } = setup();
+    await service.list({ status: 'REVIEWED' });
+    assert.equal(calls.filters[0]?.status, 'REVIEWED');
+  });
+
+  it('refuses an unknown sort, order, direction or status, and sorting by direction or status', async () => {
+    const { service } = setup();
+    const invalid = [{ sort: 'fileId' }, { sort: 'direction' }, { sort: 'status' }, { order: 'up' }, { direction: 'SIDEWAYS' }, { status: 'DONE' }];
+    for (const query of invalid) {
+      await assert.rejects(service.list(query as never), isHttpError(400));
     }
   });
 });
 
 describe('CallService.get', () => {
-  it('gives the call with its recording, transcription and latest transcription run', async () => {
+  it('gives the call with its recording, transcription and their latest runs', async () => {
     const { calls, service } = setup();
     const call = await service.get('c1');
     assert.equal(call.userName, 'Анна');
     assert.deepEqual(call.recording, { name: 'f1.wav', sizeBytes: 100 });
-    assert.deepEqual(call.transcription, { createdAt: '2026-11-04T00:00:00.000Z', file: { name: 'f2.wav', sizeBytes: 100 } });
+    assert.deepEqual(call.transcription, {
+      createdAt: '2026-11-04T00:00:00.000Z',
+      file: { name: 'f2.wav', sizeBytes: 100 },
+      lines: [
+        { start: 0.4, text: 'Здравствуйте!' },
+        { start: 2.1, text: 'Компания «Окна Плюс».' },
+      ],
+    });
     assert.equal(call.transcriptionTask, null);
+    assert.equal(call.analysis, null);
+    assert.equal(call.analysisTask, null);
+    assert.equal(call.review, null);
 
     calls.transcription = null;
-    calls.task = task;
+    const task = providerTask({});
+    calls.tasks = { TRANSCRIPTION: task, ANALYSIS: providerTask({ type: 'ANALYSIS', status: 'RUNNING', error: null }) };
     const next = await service.get('c1');
     assert.equal(next.transcription, null);
     assert.deepEqual(next.transcriptionTask, {
@@ -174,26 +245,87 @@ describe('CallService.get', () => {
       startedAt: task.startedAt,
       finishedAt: task.finishedAt,
     });
+    assert.equal(next.analysisTask?.status, 'RUNNING');
+  });
+
+  it('gives the whole text as one line when the transcription has no phrases', async () => {
+    const { calls, service } = setup();
+    calls.document = { text: ' Только текст. ' };
+    assert.deepEqual((await service.get('c1')).transcription?.lines, [{ start: null, text: 'Только текст.' }]);
+    calls.document = {};
+    assert.deepEqual((await service.get('c1')).transcription?.lines, []);
+  });
+
+  it('gives the analysis with the name of its prompt and a comment for every score', async () => {
+    const { calls, service } = setup();
+    calls.analysis = {
+      id: 'a1',
+      callId: 'c1',
+      promptId: 'p1',
+      scores: [{ category: 'Приветствие', score: 10, comment: 'Поздоровалась' }, { category: 'Завершение', score: 4 }],
+      rating: 0.7,
+      summary: 'Клиента записали на замер.',
+      createdAt: '2026-11-05T00:00:00.000Z',
+    };
+    assert.deepEqual((await service.get('c1')).analysis, {
+      rating: 0.7,
+      scores: [
+        { category: 'Приветствие', score: 10, comment: 'Поздоровалась' },
+        { category: 'Завершение', score: 4, comment: '' },
+      ],
+      summary: 'Клиента записали на замер.',
+      promptName: 'Продажи',
+      createdAt: '2026-11-05T00:00:00.000Z',
+    });
+
+    calls.analysis = { ...calls.analysis, promptId: null };
+    assert.equal((await service.get('c1')).analysis?.promptName, null);
+  });
+
+  it('gives who reviewed the call and when', async () => {
+    const { calls, service } = setup();
+    calls.calls[0]!.status = { value: 'REVIEWED', reviewerId: 'u2', reviewedAt: '2026-11-06T00:00:00.000Z' };
+    assert.deepEqual((await service.get('c1')).review, { reviewerName: 'Борис', reviewedAt: '2026-11-06T00:00:00.000Z' });
+
+    calls.calls[0]!.status = { value: 'REVIEWED', reviewerId: null, reviewedAt: '2026-11-06T00:00:00.000Z' };
+    assert.deepEqual((await service.get('c1')).review, { reviewerName: null, reviewedAt: '2026-11-06T00:00:00.000Z' });
   });
 });
 
-describe('CallService.requestTranscription', () => {
-  it('only asks the transcription module, which creates the task itself', async () => {
-    const { calls, transcription, service } = setup();
+describe('CallService requests', () => {
+  it('only asks the modules, which create the tasks themselves', async () => {
+    const { transcription, analysis, service } = setup();
     await service.requestTranscription('c1');
+    await service.requestAnalysis('c2');
     assert.deepEqual(transcription.requested, ['c1']);
-    assert.deepEqual(calls.log, []);
+    assert.deepEqual(analysis.requested, ['c2']);
   });
 
-  it('passes on why the transcription module refused', async () => {
-    const { transcription, service } = setup();
-    transcription.failure = new HttpError(409, 'Call c1 already has an unfinished task t0');
-    await assert.rejects(service.requestTranscription('c1'), (err: HttpError) => err.status === 409);
+  it('passes on why a module refused', async () => {
+    const { analysis, service } = setup();
+    analysis.failure = new HttpError(409, 'У звонка c1 нет транскрибации для анализа');
+    await assert.rejects(service.requestAnalysis('c1'), isHttpError(409));
   });
 
   it('refuses to download a transcription the call does not have', async () => {
     const { calls, service } = setup();
     calls.transcription = null;
-    await assert.rejects(service.downloadTranscription('c1'), (err: HttpError) => err.status === 404);
+    await assert.rejects(service.downloadTranscription('c1'), isHttpError(404));
+  });
+});
+
+describe('CallService.setStatus', () => {
+  it('lets an admin mark a call reviewed, as its reviewer, and unreviewed again', async () => {
+    const { calls, service } = setup();
+    await service.setStatus(anna, 'c1', 'REVIEWED');
+    await service.setStatus(anna, 'c1', 'UNREVIEWED');
+    assert.deepEqual(calls.statuses, ['c1: REVIEWED by u1', 'c1: UNREVIEWED']);
+  });
+
+  it('refuses anyone else, and an unknown status', async () => {
+    const { calls, service } = setup();
+    await assert.rejects(service.setStatus(boris, 'c1', 'REVIEWED'), isHttpError(403));
+    await assert.rejects(service.setStatus(anna, 'c1', 'DONE' as CallStatus), isHttpError(400));
+    assert.deepEqual(calls.statuses, []);
   });
 });

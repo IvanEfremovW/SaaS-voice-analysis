@@ -6,7 +6,7 @@ from models import Evaluation, Prompt, ProviderTask, TaskStatus, TaskType
 
 
 class AnalysisSource(Protocol):
-    """Хранилище заданий, промптов, транскрибаций и анализов (сейчас — data_provider)."""
+    """Хранилище заданий, промтов, транскрибаций и анализов (сейчас — data_provider)."""
 
     def create_task(self, call_id: str, task_type: TaskType, metadata: dict[str, object]) -> ProviderTask:
         """Сохраняет новое задание в статусе QUEUED; metadata хранилище не разбирает."""
