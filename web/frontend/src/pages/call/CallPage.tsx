@@ -62,7 +62,7 @@ export function CallPage() {
               <td>{call.userName}</td>
             </tr>
             <tr>
-              <th>Клиент</th>
+              <th>Собеседник</th>
               <td>{call.clientPhone}</td>
             </tr>
             <tr>

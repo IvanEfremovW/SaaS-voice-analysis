@@ -3,11 +3,11 @@
 from typing import Any
 
 # Стереозапись распознаётся по каналам, и у фразы есть роль говорящего; у моно роль "unknown" или её нет.
-SPEAKERS = {"client": "Клиент", "employee": "Сотрудник"}
+SPEAKERS = {"client": "Собеседник", "employee": "Сотрудник"}
 
 
 def format_transcript(document: dict[str, Any]) -> str:
-    """Фразы строками «[мм:сс] Клиент: текст» (говорящий — если известен); если фраз нет — весь текст одной строкой."""
+    """Фразы строками «[мм:сс] Собеседник: текст» (говорящий — если известен); если фраз нет — весь текст одной строкой."""
     lines = [
         f"[{_clock(utterance.get('start'))}] {_speaker(utterance.get('role'))}{str(utterance.get('text', '')).strip()}"
         for utterance in document.get("utterances") or []

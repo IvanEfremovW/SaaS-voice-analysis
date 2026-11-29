@@ -12,7 +12,7 @@ export const DIRECTION_LABELS: Record<CallDirection, string> = {
 };
 
 export const SPEAKER_LABELS: Record<Speaker, string> = {
-  client: 'Клиент',
+  client: 'Собеседник',
   employee: 'Сотрудник',
 };
 

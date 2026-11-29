@@ -230,7 +230,7 @@ export function CallsPage() {
               )}
               <SortableTh column="startedAt">Дата</SortableTh>
               <SortableTh column="userName">Сотрудник</SortableTh>
-              <SortableTh column="clientPhone">Клиент</SortableTh>
+              <SortableTh column="clientPhone">Собеседник</SortableTh>
               <th>Направление</th>
               <SortableTh column="durationSec">Длительность</SortableTh>
               {reviewer && <SortableTh column="rating">Рейтинг</SortableTh>}

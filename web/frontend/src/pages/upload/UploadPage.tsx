@@ -41,7 +41,7 @@ export function UploadPage() {
           </select>
         </label>
         <label className="field">
-          Телефон клиента
+          Телефон собеседника
           <input name="clientPhone" type="tel" required placeholder="+7 900 123-45-67" />
         </label>
         <label className="field">
