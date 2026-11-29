@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from stt.config import DEFAULT_MODEL_SIZE
 from stt.variants import DemoVariant, variant_options
+from orchestrator.channel_roles import ChannelMode, EmployeeChannel, default_employee_channel
 
 Mode = Literal["vad", "stt", "pipeline"]
 Device = Literal["cpu", "gpu"]
@@ -27,6 +28,8 @@ class JobRequest(BaseModel):
     condition_on_previous_text: bool | None = None
     initial_prompt: str | None = None
     include_audio_base64: bool = False
+    channel_mode: ChannelMode = "separate"
+    employee_channel: EmployeeChannel | None = None
 
 
 class ByPathRequest(JobRequest):
@@ -52,6 +55,8 @@ class JobOptions(BaseModel):
     include_audio_base64: bool = False
     output_wav_path: str | None = None
     shared_input: bool = False
+    channel_mode: ChannelMode = "separate"
+    employee_channel: EmployeeChannel = "right"
 
 
 def legacy_options() -> JobOptions:
@@ -62,6 +67,7 @@ def legacy_options() -> JobOptions:
         model_size=os.getenv("STT_MODEL_SIZE", DEFAULT_MODEL_SIZE),
         device=device,
         compute_type=os.getenv("STT_COMPUTE_TYPE", "int8"),
+        employee_channel=default_employee_channel(),
     )
 
 
@@ -93,6 +99,8 @@ def resolve_options(request: JobRequest, variants: dict[str, DemoVariant]) -> Jo
     options.include_audio_base64 = request.include_audio_base64
     options.output_wav_path = output
     options.shared_input = isinstance(request, ByPathRequest)
+    options.channel_mode = request.channel_mode
+    options.employee_channel = request.employee_channel or default_employee_channel()
     if request.device == "gpu":
         options.compute_type = os.getenv("STT_GPU_COMPUTE_TYPE", "float16")
     if variant is not None:

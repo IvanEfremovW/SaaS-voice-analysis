@@ -11,6 +11,7 @@ from typing import Literal
 from uuid import UUID
 
 import soundfile as sf
+import numpy as np
 from fastapi import HTTPException
 
 from audio_decode import AudioDecodeError
@@ -21,6 +22,7 @@ from audio_preprocessing import (
 from audio_preprocessing.api import PreprocessResponse, SpeechSegmentDTO
 from orchestrator.loaders import LocalMockAudioLoader
 from orchestrator.pipeline import remap_transcription_result
+from orchestrator.channel_roles import channels_of, label_result, merge_results
 from stt import BaseTranscriber, TranscriberConfig, TranscriptionResult, get_transcriber
 from stt.transcriber import TranscriberDeviceError
 
@@ -103,7 +105,17 @@ def publish_wav(job_id: UUID, destination: Path, wav: bytes) -> Path:
 def execute_job(job_id: UUID, path: Path, saved_options: JobOptions | None) -> JobOutput:
     options = saved_options if saved_options is not None else legacy_options()
     try:
-        audio, sr = LocalMockAudioLoader().load(path)
+        loader = LocalMockAudioLoader()
+        if options.mode != "vad":
+            channel_audio, sr = loader.load_channels(path)
+            detected_tracks = channels_of(channel_audio)
+            tracks = detected_tracks if options.channel_mode == "separate" else []
+            audio = channel_audio.mean(axis=1)
+            mixed_channel = "mono" if detected_tracks[0][0] == "mono" else "mixed"
+        else:
+            audio, sr = loader.load(path)
+            tracks = []
+            mixed_channel = "mixed"
     except AudioDecodeError as error:
         raise JobFailure(str(error)) from error
     preparation = None
@@ -112,24 +124,42 @@ def execute_job(job_id: UUID, path: Path, saved_options: JobOptions | None) -> J
 
     transcript = None
     if options.mode != "vad":
-        if preparation is not None and not preparation.speech_only_audio.size:
-            transcript = TranscriptionResult(
-                text="", language=str(options.stt_options.get("language", "ru") or "unknown"),
-                language_probability=0, duration=preparation.original_duration,
-                segments=[],
-            )
-        else:
-            device = "cuda" if options.device == "gpu" else options.device
-            service = get_job_transcriber(
-                options.engine, options.model_size, device, options.compute_type,
-                saved_options is not None and options.device == "gpu",
-            )
-            source = preparation.speech_only_audio if preparation is not None else audio
-            transcript = service.transcribe(source, **options.stt_options)
-            if preparation is not None:
-                transcript = remap_transcription_result(
-                    transcript, preparation.speech_segments, preparation.original_duration,
+        device = "cuda" if options.device == "gpu" else options.device
+        service: BaseTranscriber | None = None
+
+        def transcribe_track(track: np.ndarray, prepared: AudioPipelineResult | None) -> TranscriptionResult:
+            nonlocal service
+            if prepared is not None and not prepared.speech_only_audio.size:
+                return TranscriptionResult(
+                    text="", language=str(options.stt_options.get("language", "ru") or "unknown"),
+                    language_probability=0, duration=prepared.original_duration, segments=[],
                 )
+            if service is None:
+                service = get_job_transcriber(
+                    options.engine, options.model_size, device, options.compute_type,
+                    saved_options is not None and options.device == "gpu",
+                )
+            source = prepared.speech_only_audio if prepared is not None else track
+            result = service.transcribe(source, **options.stt_options)
+            if prepared is not None:
+                result = remap_transcription_result(result, prepared.speech_segments, prepared.original_duration)
+            return result
+
+        if tracks:
+            per_channel = []
+            for channel, track in tracks:
+                prepared = preparation if channel == "mono" else (
+                    get_preprocessor(options.vad).process_detailed(track, sr=sr)
+                    if options.mode == "pipeline" else None
+                )
+                per_channel.append(label_result(
+                    transcribe_track(track, prepared), channel, options.employee_channel,
+                ))
+            transcript = merge_results(per_channel, len(audio) / sr)
+        else:
+            transcript = label_result(
+                transcribe_track(audio, preparation), mixed_channel, options.employee_channel,
+            )
 
     if preparation is None or saved_options is None:
         return JobOutput(result=transcript)

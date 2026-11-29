@@ -8,8 +8,11 @@
 
 - **Паттерн Strategy / Adapter:** Модуль изолирован за абстрактным интерфейсом `BaseTranscriber`. Текущая реализация `FasterWhisperTranscriber` использует высокоэффективный инференс-движок `CTranslate2`. Архитектура позволяет подключить внешние API (например, Sber SaluteSpeech, GigaChat API) или другие локальные модели без модификации вызывающего кода.
 - **Строгая типизация (Pydantic v2):** Все контракты данных (`TranscriptionResult`, `TranscriptionSegment`, `TranscriberConfig`) валидируются моделями Pydantic v2 с поддержкой сериализации в JSON (`model_dump()`, `model_dump_json()`).
+
 - **Graceful Hardware Fallback:** Проверка доступности GPU осуществляется нативно через `ctranslate2.get_cuda_device_count() > 0` без тяжеловесной зависимости от PyTorch. При запросе CUDA без доступных GPU используется `cpu` с `int8`. Для `cpu` и `auto` на CPU тип `float16` заменяется на `int8`; другие явно заданные типы вычислений сохраняются.
 - **Универсальный вход:** Поддерживается передача как строковых путей (`str`) и объектов `pathlib.Path`, так и массивов `numpy.ndarray` (float32, 16 kHz Mono).
+
+В результате оркестратора `segments` и `utterances` также содержат `channel` (`left`, `right`, `mono`, `mixed`) и `role` (`client`, `employee`, `unknown`). Самостоятельный STT-сервис принимает одну дорожку и не назначает роли; разделение стерео выполняет оркестратор.
 
 ---
 
@@ -166,6 +169,10 @@ uvicorn stt.api:app --host 0.0.0.0 --port 8001
 | `STT_MODEL_SIZE` | `"large-v3-turbo"` | Имя модели Whisper (`tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo`) |
 | `STT_DEVICE` | `"cuda"` | Вычислительное устройство (`cuda`, `cpu`, `auto`) |
 | `STT_COMPUTE_TYPE` | `"float16"` | Тип квантования (`float16`, `int8`, `float32`) |
+| `STT_LEVEL_ADAPTER` | `"attenuate"` | Подготовка уровня перед STT: `attenuate` или `none` |
+| `STT_LEVEL_TARGET_RMS` | `"0.05"` | Максимальный RMS одной дорожки при `attenuate` (0 < значение ≤ 1) |
+
+Адаптер измеряет RMS каждой моно дорожки на входе Whisper или T-one. Если уровень выше порога, он ослабляет сигнал до заданного RMS; тихую дорожку не усиливает. Это работает для PCM и файлов, в прямом STT API и в оркестраторе, включая раздельные каналы. Настройки считываются при создании экземпляра STT; после изменения переменных окружения сервис нужно перезапустить. Для сравнения с прежним поведением задайте `STT_LEVEL_ADAPTER=none`.
 
 ### 5.3. Примеры запросов (cURL)
 

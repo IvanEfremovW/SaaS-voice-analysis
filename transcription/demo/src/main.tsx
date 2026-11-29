@@ -2,7 +2,13 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
-type Utterance = { start: number; end: number; text: string };
+type Utterance = {
+  start: number;
+  end: number;
+  text: string;
+  channel?: "left" | "right" | "mono" | "mixed" | null;
+  role?: "client" | "employee" | "unknown";
+};
 type Transcript = { segments: Utterance[]; utterances?: Utterance[] };
 type Result = { transcript: Transcript; elapsed_s: number } | { error: string };
 type Variant = { id: string; label: string; description: string };
@@ -25,6 +31,14 @@ function groupByTime(result: Result | null | undefined) {
 function formatTime(seconds: number) {
   const whole = Math.floor(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+function speakerLabel(line: Utterance): string {
+  if (line.role === "client") return "Клиент";
+  if (line.role === "employee") return "Сотрудник";
+  if (line.channel === "left") return "Левый канал";
+  if (line.channel === "right") return "Правый канал";
+  return "Собеседник";
 }
 
 function App() {
@@ -201,7 +215,7 @@ function App() {
                               aria-label={`Воспроизвести с ${formatTime(line.start)}`}>
                               {formatTime(line.start)}
                             </button>
-                            <span>{line.text}</span>
+                            <span><strong>{speakerLabel(line)}: </strong>{line.text}</span>
                           </li>
                         ))}
                       </ol>

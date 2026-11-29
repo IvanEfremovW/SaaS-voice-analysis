@@ -8,6 +8,7 @@ from fastapi import Body, FastAPI, HTTPException
 from pydantic import ValidationError
 
 from orchestrator.jobs.broker import create_celery
+from orchestrator.jobs.models import JobRequest
 
 from .broker import CeleryTaskQueue
 from .config import TaskSettings
@@ -28,6 +29,9 @@ def create_app(source: TaskSource | None = None, queue: TaskQueue | None = None)
 
     @app.post(
         "/api/v1/calls/{call_id}/transcription", response_model=TaskAccepted, status_code=202,
+        openapi_extra={"requestBody": {"content": {"application/json": {
+            "schema": JobRequest.model_json_schema(),
+        }}}},
         responses={
             400: {"description": "Звонка нет в data_provider"},
             409: {"description": "У звонка уже есть незавершённое задание"},

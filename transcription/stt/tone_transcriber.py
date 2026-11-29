@@ -12,7 +12,8 @@ from huggingface_hub import hf_hub_download
 from tone import GreedyCTCDecoder, StreamingCTCModel, StreamingCTCPipeline, StreamingLogprobSplitter
 from tone.decoder import LABELS
 
-from .interfaces import BaseTranscriber, TranscriptionResult, TranscriptionSegment, TranscriptionWord
+from .interfaces import AudioLevelAdapter, BaseTranscriber, TranscriptionResult, TranscriptionSegment, TranscriptionWord
+from .level import get_audio_level_adapter
 
 
 class WordTimingDecoder(GreedyCTCDecoder):
@@ -47,7 +48,10 @@ class WordTimingDecoder(GreedyCTCDecoder):
 
 
 class ToneTranscriber(BaseTranscriber):
-    def __init__(self, model_path: Path | None = None) -> None:
+    def __init__(
+        self, model_path: Path | None = None, level_adapter: AudioLevelAdapter | None = None,
+    ) -> None:
+        self.level_adapter = level_adapter if level_adapter is not None else get_audio_level_adapter()
         path = model_path or Path(hf_hub_download(
             "t-tech/T-one", "model.onnx", revision="106f3b0b32a9e107eb613312e4ebc61ff3d53926"
         ))
@@ -71,6 +75,7 @@ class ToneTranscriber(BaseTranscriber):
                 samples = decode_audio(buffer, sampling_rate=sample_rate)
         else:
             samples = decode_audio(str(audio), sampling_rate=sample_rate)
+        samples = self.level_adapter.prepare(samples)
         duration = len(samples) / sample_rate
 
         decoder = WordTimingDecoder()

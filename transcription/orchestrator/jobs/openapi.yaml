@@ -171,6 +171,21 @@ components:
           type: boolean
           title: Include Audio Base64
           default: false
+        channel_mode:
+          type: string
+          enum:
+          - separate
+          - mix
+          title: Channel Mode
+          default: separate
+        employee_channel:
+          anyOf:
+          - type: string
+            enum:
+            - left
+            - right
+          - type: 'null'
+          title: Employee Channel
       type: object
       required:
       - file
@@ -233,6 +248,21 @@ components:
           type: boolean
           title: Include Audio Base64
           default: false
+        channel_mode:
+          type: string
+          enum:
+          - separate
+          - mix
+          title: Channel Mode
+          default: separate
+        employee_channel:
+          anyOf:
+          - type: string
+            enum:
+            - left
+            - right
+          - type: 'null'
+          title: Employee Channel
         file_path:
           type: string
           title: File Path
@@ -516,6 +546,25 @@ components:
             $ref: '#/components/schemas/TranscriptionWord'
           type: array
           title: Words
+        channel:
+          anyOf:
+          - type: string
+            enum:
+            - left
+            - right
+            - mono
+            - mixed
+          - type: 'null'
+          title: Channel
+        role:
+          anyOf:
+          - type: string
+            enum:
+            - client
+            - employee
+            - unknown
+          - type: 'null'
+          title: Role
       type: object
       required:
       - id
@@ -538,6 +587,25 @@ components:
         end:
           type: number
           title: End
+        channel:
+          anyOf:
+          - type: string
+            enum:
+            - left
+            - right
+            - mono
+            - mixed
+          - type: 'null'
+          title: Channel
+        role:
+          anyOf:
+          - type: string
+            enum:
+            - client
+            - employee
+            - unknown
+          - type: 'null'
+          title: Role
       type: object
       required:
       - text
