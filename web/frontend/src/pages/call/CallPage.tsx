@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { Form, Link, useActionData, useLoaderData, useNavigation, useRevalidator } from 'react-router';
 import type { CallDetails, TaskInfo, TranscriptLine } from '#backend/modules/call/entity.ts';
+import type { PromptOption } from '#backend/modules/prompt/entity.ts';
 import { StatusBadge } from '#frontend/components/StatusBadge.tsx';
 import { canReview, isSystemAdmin, useCurrentUser } from '#frontend/currentUser.ts';
 import {
@@ -22,7 +23,7 @@ const MAX_SCORE = 10;
 const inProgress = (task: TaskInfo | null) => task?.status === 'QUEUED' || task?.status === 'RUNNING';
 
 export function CallPage() {
-  const call = useLoaderData<typeof callLoader>();
+  const { call, prompts } = useLoaderData<typeof callLoader>();
   // What callAction returned, once a form has been sent.
   const result = useActionData<typeof callAction>();
   const navigation = useNavigation();
@@ -182,8 +183,9 @@ export function CallPage() {
               confirmText={call.analysis && 'Текущий анализ будет удалён. Продолжить?'}
               disabled={disabled || !call.transcription}
               error={errorOf(['analysis'])}
-              hint="по промту по умолчанию"
-            />
+            >
+              <PromptChoice prompts={prompts} />
+            </RunForm>
           </section>
         </>
       )}
@@ -368,6 +370,25 @@ function LastRun({ task }: { task: TaskInfo | null }) {
   );
 }
 
+/** Which prompt a new analysis uses: the default one is chosen first; drafts (the system admin only) are marked. */
+function PromptChoice({ prompts }: { prompts: PromptOption[] }) {
+  if (prompts.length === 0) return <span className="muted">по промту по умолчанию</span>;
+  return (
+    <label className="row">
+      <span className="muted">по промту</span>
+      <select name="promptId" defaultValue={prompts.find((prompt) => prompt.isDefault)?.id ?? prompts[0]!.id}>
+        {prompts.map((prompt) => (
+          <option key={prompt.id} value={prompt.id}>
+            {prompt.name}
+            {prompt.isDefault ? ' (по умолчанию)' : ''}
+            {prompt.isPublished ? '' : ' (черновик)'}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /** Sends a POST to this page's URL, which runs callAction; asks first if the current result will be deleted. */
 function RunForm(props: {
   intent: CallIntent;
@@ -378,6 +399,8 @@ function RunForm(props: {
   hint?: ReactNode;
   /** Looks like what it does can't be undone. */
   danger?: boolean;
+  /** More fields of the form, after the button, e.g. which prompt to use */
+  children?: ReactNode;
 }) {
   return (
     <Form
@@ -396,6 +419,7 @@ function RunForm(props: {
       >
         {props.label}
       </button>
+      {props.children}
       {props.hint && <span className="muted">{props.hint}</span>}
       {props.error && <span className="error">{props.error}</span>}
     </Form>

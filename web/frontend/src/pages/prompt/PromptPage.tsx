@@ -1,4 +1,5 @@
 import { Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
+import { PublishedBadge } from '#frontend/components/PublishedBadge.tsx';
 import type { PromptIntent, promptAction, promptLoader } from './route.ts';
 
 export function PromptPage() {
@@ -20,6 +21,7 @@ export function PromptPage() {
       </p>
       <h1>
         {prompt.name} {prompt.isDefault && <span className="badge default">по умолчанию</span>}
+        <PublishedBadge prompt={prompt} />
       </h1>
 
       <section>
@@ -98,7 +100,18 @@ export function PromptPage() {
             if (submitter?.value === 'delete' && !confirm(`Удалить промт «${prompt.name}»?`)) event.preventDefault();
           }}
         >
-          {!prompt.isDefault && (
+          {!prompt.isPublished && (
+            <button type="submit" name="intent" value="publish" disabled={sending}>
+              Опубликовать
+            </button>
+          )}
+          {/* The default prompt is always published: admins get it first when they ask for an analysis. */}
+          {prompt.isPublished && (
+            <button type="submit" name="intent" value="unpublish" disabled={sending || prompt.isDefault}>
+              Сделать черновиком
+            </button>
+          )}
+          {prompt.isPublished && !prompt.isDefault && (
             <button type="submit" name="intent" value="makeDefault" disabled={sending}>
               Сделать промтом по умолчанию
             </button>
@@ -106,11 +119,20 @@ export function PromptPage() {
           <button type="submit" name="intent" value="delete" disabled={sending || prompt.isDefault}>
             Удалить промт
           </button>
-          {prompt.isDefault && (
-            <span className="muted">Промт по умолчанию нельзя удалить: сначала сделайте промтом по умолчанию другой.</span>
-          )}
-          {errorOf(['makeDefault', 'delete'])}
         </Form>
+        {prompt.isDefault && (
+          <p className="muted">
+            Промт по умолчанию всегда опубликован, и его нельзя удалить: администраторы получают его первым, когда
+            запускают анализ. Чтобы сделать его черновиком или удалить, сначала сделайте промтом по умолчанию другой.
+          </p>
+        )}
+        {!prompt.isPublished && (
+          <p className="muted">
+            Черновик видите только вы: администраторы не могут выбрать его для анализа. Чтобы они его увидели,
+            опубликуйте его.
+          </p>
+        )}
+        <div className="row">{errorOf(['makeDefault', 'publish', 'unpublish', 'delete'])}</div>
       </section>
     </div>
   );

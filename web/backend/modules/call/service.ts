@@ -129,10 +129,23 @@ export class CallService {
   }
 
   /** Same for the analysis, made with the default prompt. */
-  async requestAnalysis(by: User, id: string): Promise<void> {
+  /**
+   * A new analysis with the chosen prompt, or the default one. Admins choose a published prompt; only the system
+   * admin may try a draft.
+   */
+  async requestAnalysis(by: User, id: string, input: { promptId?: unknown } = {}): Promise<void> {
     checkAdmin(by);
     await this.#visible(by, id);
-    await this.#analysis.request(id);
+    const { promptId } = input ?? {};
+    if (promptId === undefined || promptId === null || promptId === '') return this.#analysis.request(id);
+    if (typeof promptId !== 'string') throw new HttpError(400, 'Поле "promptId" должно быть id промта');
+    const prompt = await this.#prompts.get(promptId).catch((err: unknown) => {
+      throw err instanceof HttpError && err.status === 404 ? new HttpError(400, 'Такого промта нет: обновите страницу') : err;
+    });
+    if (!prompt.isPublished && by.role !== 'SYSTEM_ADMIN') {
+      throw new HttpError(403, 'Черновик промта может выбрать только системный администратор');
+    }
+    await this.#analysis.request(id, { prompt_id: promptId });
   }
 
   /** Admins and the system admin review calls; REVIEWED records them as the reviewer. */

@@ -1,12 +1,15 @@
 import { dataProvider } from '#backend/infrastructure/data-provider.ts';
 import { HttpError } from '#backend/infrastructure/http.ts';
 import type { User } from '#backend/modules/user/entity.ts';
-import { checkSystemAdmin } from '#backend/modules/user/roles.ts';
+import { canReview, checkSystemAdmin } from '#backend/modules/user/roles.ts';
 import { PromptClient } from './client.ts';
-import type { CategoryInput, Prompt, PromptCategory, PromptInput, PromptPage } from './entity.ts';
+import type { CategoryInput, Prompt, PromptCategory, PromptInput, PromptOption, PromptPage } from './entity.ts';
 import type { ProviderCategory, ProviderPrompt } from './types.ts';
 
-/** Prompts are seen and changed only by the system admin. data_provider checks the values and the rules (names, default). */
+/**
+ * Prompts are seen and changed only by the system admin; admins only choose one for an analysis, by name.
+ * data_provider checks the values and the rules (names, the default prompt, drafts).
+ */
 export class PromptService {
   #client: PromptClient;
 
@@ -21,6 +24,18 @@ export class PromptService {
     return { prompts: prompts.map(toPrompt), total };
   }
 
+  /**
+   * What an analysis can be made with, the default first: admins choose from the published prompts, the
+   * system admin from all of them, to try a draft before publishing it. Names only, not the texts.
+   */
+  async options(by: User): Promise<PromptOption[]> {
+    if (!canReview(by)) throw new HttpError(403, 'Выбирать промт для анализа может только администратор');
+    const { prompts } = await this.#client.list(undefined, by.role === 'SYSTEM_ADMIN' ? undefined : 'true');
+    return prompts
+      .map(({ id, name, isDefault, isPublished }) => ({ id, name, isDefault, isPublished }))
+      .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+  }
+
   async get(by: User, id: string): Promise<Prompt> {
     checkAdmin(by);
     return toPrompt(await this.#client.get(id));
@@ -28,12 +43,12 @@ export class PromptService {
 
   async create(by: User, input: PromptInput): Promise<Prompt> {
     checkAdmin(by);
-    return toPrompt(await this.#client.create(pick(input, ['name', 'text'])));
+    return toPrompt(await this.#client.create(pick(input, ['name', 'text', 'isPublished'])));
   }
 
   async update(by: User, id: string, input: PromptInput): Promise<Prompt> {
     checkAdmin(by);
-    return toPrompt(await this.#client.update(id, pick(input, ['name', 'text', 'isDefault'])));
+    return toPrompt(await this.#client.update(id, pick(input, ['name', 'text', 'isDefault', 'isPublished'])));
   }
 
   async delete(by: User, id: string): Promise<void> {
@@ -73,6 +88,7 @@ function toPrompt(prompt: ProviderPrompt): Prompt {
     name: prompt.name,
     text: prompt.text,
     isDefault: prompt.isDefault,
+    isPublished: prompt.isPublished,
     categories: prompt.categories.map(toCategory),
     updatedAt: prompt.updatedAt,
   };

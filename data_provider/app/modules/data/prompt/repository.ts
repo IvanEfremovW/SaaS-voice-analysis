@@ -3,7 +3,7 @@ import type { Prisma, PromptCategory as CategoryRow } from '#app/generated/prism
 import { PromptError } from './entity.ts';
 import type { Page } from '#app/infrastructure/page.ts';
 import type { Prompt, PromptCategory, PromptPage } from './entity.ts';
-import type { CategoryFields, NewPrompt, PromptChange } from './types.ts';
+import type { CategoryFields, NewPrompt, PromptChange, PromptFilter } from './types.ts';
 
 // Categories are listed in the order they were added (see create() for the ones added with the prompt).
 const include = { categories: { orderBy: [{ created_at: 'asc' }, { name: 'asc' }] } } satisfies Prisma.PromptInclude;
@@ -18,14 +18,14 @@ export class PromptRepository {
   }
 
   /** Creates the prompt with its categories, atomically (one nested write). */
-  async create({ name, text, isDefault, categories }: NewPrompt): Promise<Prompt> {
+  async create({ name, text, isDefault, isPublished, categories }: NewPrompt): Promise<Prompt> {
     // Written together, the categories would get the same time and lose their order;
     // a millisecond apart, they keep the order they were given in.
     const now = Date.now();
     const timed = categories.map((category, index) => ({ ...category, created_at: new Date(now + index) }));
     try {
       const row = await this.#db.prompt.create({
-        data: { name, text, is_default: isDefault, categories: { create: timed } },
+        data: { name, text, is_default: isDefault, is_published: isPublished, categories: { create: timed } },
         include,
       });
       return toPrompt(row);
@@ -44,11 +44,13 @@ export class PromptRepository {
     return row && toPrompt(row);
   }
 
-  /** By name. */
-  async list(page?: Page): Promise<PromptPage> {
+  /** By name; total counts the prompts the filter lets through. */
+  async list(page?: Page, { published }: PromptFilter = {}): Promise<PromptPage> {
+    const where = published === undefined ? {} : { is_published: published };
     const [total, rows] = await Promise.all([
-      this.#db.prompt.count(),
+      this.#db.prompt.count({ where }),
       this.#db.prompt.findMany({
+        where,
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         include,
         ...(page && { skip: page.offset, take: page.limit }),
@@ -58,12 +60,17 @@ export class PromptRepository {
   }
 
   /** Null if there is no such prompt. */
-  async update(id: string, change: PromptChange): Promise<Prompt | null> {
+  async update(id: string, { name, text, isPublished }: PromptChange): Promise<Prompt | null> {
+    const data = {
+      ...(name !== undefined && { name }),
+      ...(text !== undefined && { text }),
+      ...(isPublished !== undefined && { is_published: isPublished }),
+    };
     try {
-      return toPrompt(await this.#db.prompt.update({ where: { id }, data: change, include }));
+      return toPrompt(await this.#db.prompt.update({ where: { id }, data, include }));
     } catch (err) {
       if (errorCode(err) === 'P2025') return null;
-      throw translate(err, change.name);
+      throw translate(err, name);
     }
   }
 
@@ -136,6 +143,7 @@ function toPrompt(row: PromptRow): Prompt {
     name: row.name,
     text: row.text,
     isDefault: row.is_default,
+    isPublished: row.is_published,
     categories: row.categories.map(toCategory),
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),

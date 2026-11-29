@@ -249,6 +249,22 @@ table.details th {
   color: #0550ae;
 }
 
+/* Whether admins can choose a prompt: published, or a draft they can't see yet */
+.badge.published,
+.badge.draft {
+  margin-left: 4px;
+}
+
+.badge.published {
+  background: #dafbe1;
+  color: #116329;
+}
+
+.badge.draft {
+  background: #fff8c5;
+  color: #7d4e00;
+}
+
 /* Inputs and buttons in one line, e.g. a form of a category */
 .row {
   display: flex;

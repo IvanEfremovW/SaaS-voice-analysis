@@ -73,7 +73,10 @@ describe('call routes', () => {
     const request = mock.method(callService, 'requestAnalysis', async () => {});
     const res = await fetch(`${base}/api/calls/c1/analysis`, { method: 'POST' });
     assert.equal(res.status, 204);
-    assert.deepEqual(request.mock.calls[0]?.arguments, [anna, 'c1']);
+    assert.deepEqual(request.mock.calls[0]?.arguments, [anna, 'c1', {}]);
+    const body = { promptId: 'p2' };
+    await fetch(`${base}/api/calls/c1/analysis`, { method: 'POST', body: JSON.stringify(body) });
+    assert.deepEqual(request.mock.calls[1]?.arguments, [anna, 'c1', body]);
   });
 
   it('PATCH /api/calls/:id/status changes the status as the current user', async () => {

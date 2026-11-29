@@ -5,7 +5,15 @@ import { HttpError, api } from '#frontend/api.ts';
 import { PromptPage } from './PromptPage.tsx';
 
 /** What the page's forms do; the submit button's "intent" says which. */
-export type PromptIntent = 'save' | 'makeDefault' | 'delete' | 'addCategory' | 'updateCategory' | 'deleteCategory';
+export type PromptIntent =
+  | 'save'
+  | 'makeDefault'
+  | 'publish'
+  | 'unpublish'
+  | 'delete'
+  | 'addCategory'
+  | 'updateCategory'
+  | 'deleteCategory';
 
 /** Gets the prompt whose id is in the URL (/prompt/:id). */
 export async function promptLoader({ params }: LoaderFunctionArgs) {
@@ -28,6 +36,10 @@ export async function promptAction({ params, request }: ActionFunctionArgs) {
         break;
       case 'makeDefault':
         await api.patch(path, { isDefault: true });
+        break;
+      case 'publish':
+      case 'unpublish':
+        await api.patch(path, { isPublished: intent === 'publish' });
         break;
       case 'delete':
         await api.delete(path);

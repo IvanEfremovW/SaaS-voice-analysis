@@ -27,6 +27,11 @@ class FakePrompts extends PromptRepository {
   override async findById(id: string) {
     return this.prompts.get(id) ?? null;
   }
+  filters: unknown[] = [];
+  override async list(page?: unknown, filter: unknown = {}) {
+    this.filters.push(filter);
+    return { prompts: [...this.prompts.values()], total: this.prompts.size };
+  }
   override async findDefault() {
     return [...this.prompts.values()].find((p) => p.isDefault) ?? null;
   }
@@ -67,6 +72,41 @@ class FakePrompts extends PromptRepository {
 }
 
 const isPromptError = (status: number) => (err: unknown) => err instanceof PromptError && err.status === status;
+
+describe('PromptService: drafts', () => {
+  it('publishes a prompt unless asked for a draft; the first one, the default, can\'t be a draft', async () => {
+    const service = new PromptService(new FakePrompts());
+    await assert.rejects(service.create({ name: 'Черновик', isPublished: false }), isPromptError(409));
+    const first = await service.create({ name: 'Продажи' });
+    assert.deepEqual([first.isDefault, first.isPublished], [true, true]);
+    const draft = await service.create({ name: 'Техника', isPublished: false });
+    assert.deepEqual([draft.isDefault, draft.isPublished], [false, false]);
+    await assert.rejects(service.create({ name: 'Ещё', isPublished: 'no' as never }), isPromptError(400));
+  });
+
+  it('keeps the default prompt published', async () => {
+    const service = new PromptService(new FakePrompts());
+    const first = await service.create({ name: 'Продажи' });
+    const draft = await service.create({ name: 'Техника', isPublished: false });
+    await assert.rejects(service.update(first.id, { isPublished: false }), isPromptError(409));
+    await assert.rejects(service.update(draft.id, { isDefault: true }), isPromptError(409));
+    // Publishing it in the same request is fine.
+    const published = await service.update(draft.id, { isPublished: true, isDefault: true });
+    assert.deepEqual([published.isDefault, published.isPublished], [true, true]);
+    // The old default can become a draft now.
+    assert.equal((await service.update(first.id, { isPublished: false })).isPublished, false);
+  });
+
+  it('lists all prompts, or only the published ones or the drafts', async () => {
+    const prompts = new FakePrompts();
+    const service = new PromptService(prompts);
+    await service.list();
+    await service.list({ published: 'true' });
+    await service.list({ published: 'false' });
+    assert.deepEqual(prompts.filters, [{}, { published: true }, { published: false }]);
+    await assert.rejects(service.list({ published: 'yes' }), isPromptError(400));
+  });
+});
 
 describe('PromptService', () => {
   it('makes the first prompt the default one, and only the first', async () => {

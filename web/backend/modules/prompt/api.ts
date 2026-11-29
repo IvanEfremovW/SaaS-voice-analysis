@@ -1,13 +1,17 @@
 // GET    /api/prompts?offset=&limit=               -> { prompts, total }  (all without offset/limit)
-// POST   /api/prompts              { name, text? }  -> 201 { prompt }  (the first prompt becomes the default)
+// GET    /api/prompts/options                      -> { prompts: [{ id, name, isDefault, isPublished }] }  (what an
+//        analysis can be made with, the default first: published ones for admins, drafts too for the system admin)
+// POST   /api/prompts              { name, text?, isPublished? }  -> 201 { prompt }  (the first prompt becomes the
+//        default; isPublished: false makes a draft)
 // GET    /api/prompts/:id                          -> { prompt }
-// PATCH  /api/prompts/:id          { name?, text?, isDefault? } -> { prompt }
+// PATCH  /api/prompts/:id          { name?, text?, isDefault?, isPublished? } -> { prompt }  (409: the default prompt
+//        can't become a draft, nor a draft the default)
 // DELETE /api/prompts/:id                          -> 204  (409 for the default prompt)
 // POST   /api/prompts/:id/categories       { name, description? }   -> 201 { category }
 // PATCH  /api/prompts/:id/categories/:cid  { name?, description? }  -> { category }
 // DELETE /api/prompts/:id/categories/:cid                          -> 204
 //
-// The system admin only (403 for others).
+// The system admin only (403 for others), except the options, which admins get too.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { handleRoutes, readJson, readPage, sendJson } from '#backend/infrastructure/http.ts';
@@ -20,6 +24,12 @@ const routes: Route[] = [
     method: 'GET',
     pattern: /^\/api\/prompts$/,
     handler: async (req, res, url) => sendJson(res, 200, await promptService.list(await authService.current(req), readPage(url))),
+  },
+  // Before /api/prompts/:id, which it would match too.
+  {
+    method: 'GET',
+    pattern: /^\/api\/prompts\/options$/,
+    handler: async (req, res) => sendJson(res, 200, { prompts: await promptService.options(await authService.current(req)) }),
   },
   {
     method: 'POST',

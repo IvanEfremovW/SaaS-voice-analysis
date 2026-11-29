@@ -14,10 +14,11 @@ export async function promptsLoader({ request }: LoaderFunctionArgs) {
 
 /** Creates a prompt with the name from the form and opens its page, where its text and categories are written. */
 export async function promptsAction({ request }: ActionFunctionArgs) {
-  const name = String((await request.formData()).get('name') ?? '');
+  const form = await request.formData();
+  const name = String(form.get('name') ?? '');
   let prompt: Prompt;
   try {
-    ({ prompt } = await api.post<{ prompt: Prompt }>('/prompts', { name }));
+    ({ prompt } = await api.post<{ prompt: Prompt }>('/prompts', { name, isPublished: !form.get('draft') }));
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
     return { error: err.message };

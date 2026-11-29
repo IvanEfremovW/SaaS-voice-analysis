@@ -8,6 +8,7 @@ export type NewPrompt = {
   name: string;
   text: string;
   isDefault: boolean;
+  isPublished: boolean;
   categories: CategoryFields[];
 };
 
@@ -15,4 +16,8 @@ export type NewPrompt = {
 export type PromptChange = {
   name?: string;
   text?: string;
+  isPublished?: boolean;
 };
+
+/** Which prompts a list gives: all, or only the published ones (or only the drafts). */
+export type PromptFilter = { published?: boolean };

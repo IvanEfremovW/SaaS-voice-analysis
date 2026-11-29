@@ -9,7 +9,16 @@ import { promptService } from '#app/modules/data/prompt/service.ts';
 
 const NOW = '2026-11-01T10:00:00.000Z';
 const category: PromptCategory = { id: 'cat1', promptId: 'p1', name: 'Вежливость', description: '', createdAt: NOW, updatedAt: NOW };
-const prompt: Prompt = { id: 'p1', name: 'Продажи', text: '', isDefault: true, categories: [category], createdAt: NOW, updatedAt: NOW };
+const prompt: Prompt = {
+  id: 'p1',
+  name: 'Продажи',
+  text: '',
+  isDefault: true,
+  isPublished: true,
+  categories: [category],
+  createdAt: NOW,
+  updatedAt: NOW,
+};
 
 let base: string;
 let server: http.Server;
@@ -36,6 +45,13 @@ describe('prompt routes', () => {
     assert.equal(res.status, 201);
     assert.deepEqual((await res.json()).prompt, prompt);
     assert.deepEqual(create.mock.calls[0]?.arguments, [{ name: 'Продажи' }]);
+  });
+
+  it('GET /prompts passes the page and the published filter on', async () => {
+    const list = mock.method(promptService, 'list', async () => ({ prompts: [prompt], total: 1 }));
+    await send('GET', '/prompts?published=true');
+    await send('GET', '/prompts?offset=0&limit=50');
+    assert.deepEqual(list.mock.calls.map((call) => call.arguments[0]), [{ published: 'true' }, { offset: 0, limit: 50 }]);
   });
 
   it('GET /prompts/default is not taken for a prompt id', async () => {

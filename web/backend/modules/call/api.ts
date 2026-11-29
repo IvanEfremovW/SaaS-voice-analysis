@@ -80,7 +80,7 @@ const routes: Route[] = [
     method: 'POST',
     pattern: /^\/api\/calls\/([^/]+)\/analysis$/,
     handler: async (req, res, _, id) => {
-      await callService.requestAnalysis(await authService.current(req), id);
+      await callService.requestAnalysis(await authService.current(req), id, await readJson(req));
       res.writeHead(204).end();
     },
   },

@@ -11,6 +11,7 @@ export type ProviderPrompt = {
   name: string;
   text: string;
   isDefault: boolean;
+  isPublished: boolean;
   categories: ProviderCategory[];
   updatedAt: string;
 };

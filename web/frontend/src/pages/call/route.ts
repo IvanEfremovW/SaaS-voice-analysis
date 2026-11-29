@@ -1,6 +1,7 @@
 import { redirect } from 'react-router';
 import type { ActionFunctionArgs, LoaderFunctionArgs, RouteObject } from 'react-router';
 import type { CallDetails, ReviewerAction, ReviewerResult } from '#backend/modules/call/entity.ts';
+import type { PromptOption } from '#backend/modules/prompt/entity.ts';
 import { HttpError, api } from '#frontend/api.ts';
 import { CallPage } from './CallPage.tsx';
 
@@ -21,9 +22,23 @@ export type CallIntent =
 
 const BUSY = 'Этот звонок уже обрабатывается — дождитесь окончания и обновите страницу';
 
-/** Gets the call whose id is in the URL (/call/:id). */
+/** Gets the call whose id is in the URL (/call/:id), and for an admin the prompts an analysis can be made with. */
 export async function callLoader({ params }: LoaderFunctionArgs) {
-  return (await api.get<{ call: CallDetails }>(`/calls/${encodeURIComponent(params.id ?? '')}`)).call;
+  const [{ call }, prompts] = await Promise.all([
+    api.get<{ call: CallDetails }>(`/calls/${encodeURIComponent(params.id ?? '')}`),
+    promptOptions(),
+  ]);
+  return { call, prompts };
+}
+
+/** An employee doesn't make analyses, so they get none (403). */
+async function promptOptions(): Promise<PromptOption[]> {
+  try {
+    return (await api.get<{ prompts: PromptOption[] }>('/prompts/options')).prompts;
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 403) return [];
+    throw err;
+  }
 }
 
 /**
@@ -35,7 +50,8 @@ export async function callAction({ params, request }: ActionFunctionArgs) {
   const form = await request.formData();
   const intent = String(form.get('intent')) as CallIntent;
   try {
-    if (intent === 'transcription' || intent === 'analysis') await api.post(`/calls/${id}/${intent}`);
+    if (intent === 'transcription') await api.post(`/calls/${id}/transcription`);
+    else if (intent === 'analysis') await api.post(`/calls/${id}/analysis`, { promptId: form.get('promptId') || undefined });
     // Only the review button sends these; the status never changes as a side effect of anything else.
     else if (intent === 'REVIEWED' || intent === 'UNREVIEWED') await api.patch(`/calls/${id}/status`, { status: intent });
     else if (intent === 'take' || intent === 'release') {

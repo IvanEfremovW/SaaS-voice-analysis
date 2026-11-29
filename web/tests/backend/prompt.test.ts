@@ -21,16 +21,21 @@ const prompt: ProviderPrompt = {
   name: 'Продажи',
   text: 'Оцени звонок.',
   isDefault: true,
+  isPublished: true,
   categories: [category],
   updatedAt: '2026-11-04T00:00:00.000Z',
 };
+const draft: ProviderPrompt = { ...prompt, id: 'p2', name: 'Техника', isDefault: false, isPublished: false };
 
 class FakePromptClient extends PromptClient {
   sent: unknown[] = [];
   constructor() {
     super(new DataProvider('http://data-provider'));
   }
-  override async list(): Promise<{ prompts: ProviderPrompt[]; total: number }> {
+  lists: unknown[] = [];
+  override async list(page?: unknown, published?: 'true'): Promise<{ prompts: ProviderPrompt[]; total: number }> {
+    this.lists.push(published);
+    if (page === undefined) return { prompts: published ? [prompt] : [draft, prompt], total: published ? 1 : 2 };
     return { prompts: [{ ...prompt, createdAt: 'x', extra: 'not for the browser' } as ProviderPrompt], total: 1 };
   }
   override async create(input: PromptInput): Promise<ProviderPrompt> {
@@ -56,10 +61,24 @@ describe('PromptService', () => {
   it('sends on only the known fields', async () => {
     const client = new FakePromptClient();
     const service = new PromptService(client);
-    await service.create(anna, { name: 'Продажи', isDefault: true, extra: 1 } as PromptInput);
-    await service.update(anna, 'p1', { text: 'Новый текст', isDefault: true });
+    await service.create(anna, { name: 'Продажи', isDefault: true, isPublished: false, extra: 1 } as PromptInput);
+    await service.update(anna, 'p1', { text: 'Новый текст', isDefault: true, isPublished: true });
     await service.addCategory(anna, 'p1', { name: 'Тон', description: '', promptId: 'p9' } as CategoryInput);
-    assert.deepEqual(client.sent, [{ name: 'Продажи' }, { text: 'Новый текст', isDefault: true }, { name: 'Тон', description: '' }]);
+    assert.deepEqual(client.sent, [
+      { name: 'Продажи', isPublished: false },
+      { text: 'Новый текст', isDefault: true, isPublished: true },
+      { name: 'Тон', description: '' },
+    ]);
+  });
+
+  it('gives admins the published prompts to choose from, the system admin the drafts too, the default first', async () => {
+    const client = new FakePromptClient();
+    const service = new PromptService(client);
+    const option = { id: 'p1', name: 'Продажи', isDefault: true, isPublished: true };
+    assert.deepEqual(await service.options(olga), [option]);
+    assert.deepEqual(await service.options(anna), [option, { id: 'p2', name: 'Техника', isDefault: false, isPublished: false }]);
+    assert.deepEqual(client.lists, ['true', undefined]);
+    await assert.rejects(service.options(boris), (err: HttpError) => err.status === 403);
   });
 
   it('refuses everyone but the system admin, admins too', async () => {

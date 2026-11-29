@@ -1,9 +1,11 @@
-// POST   /prompts                        { name, text?, categories?: [{ name, description? }] } -> 201 { prompt }
-// GET    /prompts?offset=&limit=                                        -> { prompts, total }  (by name; all
-//                                                                           without offset/limit)
+// POST   /prompts                        { name, text?, isPublished?, categories?: [{ name, description? }] }
+//                                                                        -> 201 { prompt }
+// GET    /prompts?offset=&limit=&published=                             -> { prompts, total }  (by name; all
+//                                                                           without offset/limit; published=true:
+//                                                                           only the ones admins choose from)
 // GET    /prompts/default                                               -> { prompt }   (404 if there are no prompts)
 // GET    /prompts/:id                                                   -> { prompt }
-// PATCH  /prompts/:id                    { name?, text?, isDefault? }   -> { prompt }
+// PATCH  /prompts/:id                    { name?, text?, isPublished?, isDefault? } -> { prompt }
 // DELETE /prompts/:id                                                   -> 204 (409 for the default prompt)
 // POST   /prompts/:id/categories         { name, description? }         -> 201 { category }
 // PATCH  /prompts/:id/categories/:catId  { name?, description? }        -> { category }
@@ -11,7 +13,8 @@
 //
 // A prompt comes with its categories, in the order they were added. Names of prompts, and of the
 // categories within a prompt, are unique (409). The first prompt becomes the default one;
-// PATCH { isDefault: true } makes another one the default instead.
+// PATCH { isDefault: true } makes another one the default instead. isPublished: false makes a prompt a draft,
+// which admins can't choose; the default prompt is always published (409 otherwise).
 // This service doesn't know who is logged in: the caller (the web backend) lets only admins change prompts.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -36,7 +39,9 @@ const routes: Route[] = [
     method: 'GET',
     pattern: /^\/prompts$/,
     handler: async (req, res) => {
-      sendJson(res, 200, await promptService.list(readPage(new URL(req.url ?? '/', 'http://localhost'))));
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const published = url.searchParams.get('published') ?? undefined;
+      sendJson(res, 200, await promptService.list({ ...readPage(url), ...(published !== undefined && { published }) }));
     },
   },
   // Before /prompts/:id, which it would match too.

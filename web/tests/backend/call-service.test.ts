@@ -150,20 +150,24 @@ class FakePromptClient extends PromptClient {
     super(dataProvider);
   }
   override async get(id: string): Promise<ProviderPrompt> {
-    if (id !== 'p1') throw new HttpError(404, `Промт ${id} не найден`);
-    return { id, name: 'Продажи', text: '', isDefault: true, categories: [], updatedAt: '2026-11-04T00:00:00.000Z' };
+    if (id !== 'p1' && id !== 'p2') throw new HttpError(404, `Промт ${id} не найден`);
+    const published = id === 'p1';
+    const name = published ? 'Продажи' : 'Техника';
+    return { id, name, text: '', isDefault: published, isPublished: published, categories: [], updatedAt: '2026-11-04T00:00:00.000Z' };
   }
 }
 
 class FakeModule extends ProcessingModule {
   requested: string[] = [];
+  options: unknown[] = [];
   failure: HttpError | null = null;
   constructor(step: string) {
     super('http://module', step, 'Модуль');
   }
-  override async request(callId: string): Promise<void> {
+  override async request(callId: string, options?: Record<string, string>): Promise<void> {
     if (this.failure) throw this.failure;
     this.requested.push(callId);
+    this.options.push(options);
   }
 }
 
@@ -344,6 +348,19 @@ describe('CallService requests', () => {
     await service.requestAnalysis(anna, 'c2');
     assert.deepEqual(transcription.requested, ['c1']);
     assert.deepEqual(analysis.requested, ['c2']);
+  });
+
+  it('an analysis uses the chosen prompt; admins choose published ones, only the system admin a draft', async () => {
+    const { analysis, service } = setup();
+    const root: User = { ...anna, role: 'SYSTEM_ADMIN' };
+    await service.requestAnalysis(anna, 'c2', {});
+    await service.requestAnalysis(anna, 'c2', { promptId: 'p1' });
+    await service.requestAnalysis(root, 'c2', { promptId: 'p2' });
+    assert.deepEqual(analysis.options, [undefined, { prompt_id: 'p1' }, { prompt_id: 'p2' }]);
+    await assert.rejects(service.requestAnalysis(anna, 'c2', { promptId: 'p2' }), isHttpError(403));
+    await assert.rejects(service.requestAnalysis(anna, 'c2', { promptId: 'p9' }), isHttpError(400));
+    await assert.rejects(service.requestAnalysis(anna, 'c2', { promptId: 5 }), isHttpError(400));
+    assert.equal(analysis.options.length, 3);
   });
 
   it('passes on why a module refused', async () => {

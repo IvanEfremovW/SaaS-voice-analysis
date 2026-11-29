@@ -18,14 +18,16 @@ export class ProcessingModule {
   }
 
   /**
-   * Asks for a new run on the call. A refusal (e.g. 409: the call already has an unfinished task)
-   * keeps its status and reason; a failure of the module itself, or no answer, becomes a 502.
+   * Asks for a new run on the call, with the module's own options if any (e.g. { prompt_id } for an analysis).
+   * A refusal (e.g. 409: the call already has an unfinished task) keeps its status and reason; a failure of the
+   * module itself, or no answer, becomes a 502.
    */
-  async request(callId: string): Promise<void> {
+  async request(callId: string, options?: Record<string, string>): Promise<void> {
     let res: Response;
     try {
       res = await fetch(new URL(`/api/v1/calls/${encodeURIComponent(callId)}/${this.#step}`, this.#baseUrl), {
         method: 'POST',
+        ...(options && { body: JSON.stringify(options), headers: { 'Content-Type': 'application/json' } }),
       });
     } catch {
       throw new HttpError(502, `${this.#name} недоступен`);

@@ -11,7 +11,7 @@ import type {
   UpdatePromptInput,
 } from './entity.ts';
 import { PromptRepository } from './repository.ts';
-import type { CategoryFields, PromptChange } from './types.ts';
+import type { CategoryFields, PromptChange, PromptFilter } from './types.ts';
 
 export class PromptService {
   #prompts: PromptRepository;
@@ -20,14 +20,19 @@ export class PromptService {
     this.#prompts = prompts;
   }
 
-  /** The first prompt becomes the default one, so there always is one once any prompt exists. */
+  /**
+   * The first prompt becomes the default one, so there always is one once any prompt exists; being the default,
+   * it can't be a draft. Others are published unless isPublished: false makes them drafts.
+   */
   async create(input: CreatePromptInput): Promise<Prompt> {
     checkObject(input);
     const name = requiredText(input.name, 'name');
     const text = input.text === undefined ? '' : checkText(input.text, 'text');
+    const isPublished = input.isPublished === undefined ? true : checkBoolean(input.isPublished, 'isPublished');
     const categories = checkCategories(input.categories ?? []);
     const isDefault = (await this.#prompts.findDefault()) === null;
-    return this.#prompts.create({ name, text, isDefault, categories });
+    if (isDefault && !isPublished) fail(409, 'Первый промт становится промтом по умолчанию и не может быть черновиком');
+    return this.#prompts.create({ name, text, isDefault, isPublished, categories });
   }
 
   async get(id: string): Promise<Prompt> {
@@ -39,23 +44,43 @@ export class PromptService {
     return (await this.#prompts.findDefault()) ?? fail(404, 'Промта по умолчанию нет: сначала создайте промт');
   }
 
-  /** All prompts when no offset or limit is given, otherwise one page of them; by name. */
-  async list(query: { offset?: number; limit?: number } = {}): Promise<PromptPage> {
-    if (query.offset === undefined && query.limit === undefined) return this.#prompts.list();
-    return this.#prompts.list(checkPage(query, (message) => fail(400, message)));
+  /**
+   * All prompts when no offset or limit is given, otherwise one page of them; by name.
+   * published: "true" gives only the published ones (what admins choose from), "false" only the drafts.
+   */
+  async list(query: { offset?: number; limit?: number; published?: string } = {}): Promise<PromptPage> {
+    const filter: PromptFilter = {};
+    if (query.published !== undefined) {
+      if (query.published !== 'true' && query.published !== 'false') fail(400, 'Поле "published" должно быть true или false');
+      filter.published = query.published === 'true';
+    }
+    if (query.offset === undefined && query.limit === undefined) return this.#prompts.list(undefined, filter);
+    return this.#prompts.list(checkPage(query, (message) => fail(400, message)), filter);
   }
 
   /**
-   * Changes the name or text, and with isDefault: true makes the prompt the default one. A prompt stops
-   * being the default only when another one becomes it, so isDefault: false is refused.
+   * Changes the name or text, publishes the prompt or makes it a draft, and with isDefault: true makes it the
+   * default one. A prompt stops being the default only when another one becomes it, so isDefault: false is
+   * refused. The default prompt is always published: it can't become a draft, and a draft can't become it
+   * (unless the same request publishes it).
    */
   async update(id: string, input: UpdatePromptInput): Promise<Prompt> {
     checkObject(input);
     const change: PromptChange = {};
     if (input.name !== undefined) change.name = requiredText(input.name, 'name');
     if (input.text !== undefined) change.text = checkText(input.text, 'text');
+    if (input.isPublished !== undefined) change.isPublished = checkBoolean(input.isPublished, 'isPublished');
     if (input.isDefault !== undefined && input.isDefault !== true) {
       fail(400, 'Поле "isDefault" может быть только true: промт перестаёт быть промтом по умолчанию, когда им становится другой');
+    }
+    if (change.isPublished === false || input.isDefault) {
+      const current = await this.get(id);
+      if (current.isDefault && change.isPublished === false) {
+        fail(409, 'Промт по умолчанию нельзя сделать черновиком: сначала сделайте промтом по умолчанию другой');
+      }
+      if (input.isDefault && !(change.isPublished ?? current.isPublished)) {
+        fail(409, 'Черновик нельзя сделать промтом по умолчанию: сначала опубликуйте его');
+      }
     }
 
     const prompt = (await this.#prompts.update(id, change)) ?? notFound(id);
@@ -107,6 +132,11 @@ function checkCategory(input: unknown): CategoryFields {
     name: requiredText(name, 'name'),
     description: description === undefined ? '' : checkText(description, 'description'),
   };
+}
+
+function checkBoolean(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') fail(400, `Поле "${field}" должно быть true или false`);
+  return value;
 }
 
 function checkObject(input: unknown): void {

@@ -19,6 +19,11 @@ export type Prompt = {
   text: string;
   /** New analyses use the default prompt. Once any prompt exists, exactly one of them is the default. */
   isDefault: boolean;
+  /**
+   * Whether admins can choose it for an analysis; false: a draft, which only the system admin sees and tries.
+   * The default prompt is always published.
+   */
+  isPublished: boolean;
   /** In the order they were added */
   categories: PromptCategory[];
   createdAt: string;
@@ -36,12 +41,15 @@ export type CategoryInput = {
 export type CreatePromptInput = {
   name: string;
   text?: string;
+  /** true if not given */
+  isPublished?: boolean;
   categories?: CategoryInput[];
 };
 
 export type UpdatePromptInput = {
   name?: string;
   text?: string;
+  isPublished?: boolean;
   /** Only true: makes this prompt the default one instead of the current one. */
   isDefault?: boolean;
 };

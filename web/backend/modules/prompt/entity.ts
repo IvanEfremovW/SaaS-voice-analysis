@@ -15,6 +15,8 @@ export type Prompt = {
   text: string;
   /** New analyses use the default prompt; once any prompt exists, exactly one is the default. */
   isDefault: boolean;
+  /** Whether admins can choose it for an analysis; false: a draft only the system admin sees. The default is always published. */
+  isPublished: boolean;
   /** In the order they were added */
   categories: PromptCategory[];
   /** ISO-8601 */
@@ -24,9 +26,19 @@ export type Prompt = {
 /** One page of prompts, and how many there are in all. */
 export type PromptPage = { prompts: Prompt[]; total: number };
 
+/** A prompt to choose for an analysis: admins get only the published ones, the system admin the drafts too. */
+export type PromptOption = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  isPublished: boolean;
+};
+
 export type PromptInput = {
   name?: string;
   text?: string;
+  /** false: a draft (data_provider keeps the default prompt published) */
+  isPublished?: boolean;
   /** Only true: makes the prompt the default one instead of the current one. */
   isDefault?: boolean;
 };
