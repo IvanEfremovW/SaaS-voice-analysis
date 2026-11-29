@@ -1,27 +1,35 @@
 import { useEffect } from 'react';
+import type { ReactNode } from 'react';
 import { Form, Link, useActionData, useLoaderData, useNavigation, useRevalidator } from 'react-router';
+import type { CallDetails, TaskInfo, TranscriptLine } from '#backend/modules/call/entity.ts';
 import { StatusBadge } from '#frontend/components/StatusBadge.tsx';
-import { DIRECTION_LABELS, TASK_STATUS_LABELS, formatDate, formatDuration, formatSize } from '#frontend/format.ts';
-import type { callAction, callLoader } from './route.ts';
+import { canReview, useCurrentUser } from '#frontend/currentUser.ts';
+import { DIRECTION_LABELS, TASK_STATUS_LABELS, formatDate, formatDuration, formatRating, formatSize } from '#frontend/format.ts';
+import type { CallIntent, callAction, callLoader } from './route.ts';
 
 const REFRESH_MS = 5000;
+// Every category is scored from 0 to 10 (data_provider checks it).
+const MAX_SCORE = 10;
+
+const inProgress = (task: TaskInfo | null) => task?.status === 'QUEUED' || task?.status === 'RUNNING';
 
 export function CallPage() {
   const call = useLoaderData<typeof callLoader>();
-  // What callAction returned, once the form has been sent.
+  // What callAction returned, once a form has been sent.
   const result = useActionData<typeof callAction>();
   const navigation = useNavigation();
   const revalidator = useRevalidator();
-  const task = call.transcriptionTask;
-  // The transcription is queued or running (the backend refuses a new one then).
-  const inProgress = task?.status === 'QUEUED' || task?.status === 'RUNNING';
+  // A call has at most one unfinished task, so both buttons wait while either step runs.
+  const busy = inProgress(call.transcriptionTask) || inProgress(call.analysisTask);
+  const disabled = busy || navigation.state !== 'idle';
+  const errorOf = (intents: CallIntent[]) => (result && intents.includes(result.intent) ? result.error : null);
 
-  // While the worker is busy, the loader runs again every few seconds, so the page shows when it is done.
+  // While a worker is busy, the loader runs again every few seconds, so the page shows when it is done.
   useEffect(() => {
-    if (!inProgress) return;
+    if (!busy) return;
     const timer = setInterval(() => revalidator.revalidate(), REFRESH_MS);
     return () => clearInterval(timer);
-  }, [inProgress, revalidator]);
+  }, [busy, revalidator]);
 
   return (
     <>
@@ -55,17 +63,15 @@ export function CallPage() {
               <td>{formatDuration(call.durationSec)}</td>
             </tr>
             <tr>
+              <th>Рейтинг</th>
+              <td>{call.rating === null ? <span className="muted">нет анализа</span> : formatRating(call.rating)}</td>
+            </tr>
+            <tr>
               <th>Статус</th>
               <td>
-                <StatusBadge status={call.status} />
+                <ReviewStatus call={call} error={errorOf(['REVIEWED', 'UNREVIEWED'])} disabled={navigation.state !== 'idle'} />
               </td>
             </tr>
-            {call.error && (
-              <tr>
-                <th>Ошибка</th>
-                <td>{call.error}</td>
-              </tr>
-            )}
             <tr>
               <th>Запись</th>
               <td>
@@ -83,38 +89,161 @@ export function CallPage() {
       <section>
         <h2>Транскрибация</h2>
         {call.transcription ? (
-          <p>
-            <a href={`/api/calls/${call.id}/transcription`} download>
-              {call.transcription.file.name}
-            </a>{' '}
-            <span className="muted">
-              {formatSize(call.transcription.file.sizeBytes)}, создана {formatDate(call.transcription.createdAt)}
-            </span>
-          </p>
+          <>
+            <p>
+              <a href={`/api/calls/${call.id}/transcription`} download>
+                {call.transcription.file.name}
+              </a>{' '}
+              <span className="muted">
+                {formatSize(call.transcription.file.sizeBytes)}, создана {formatDate(call.transcription.createdAt)}
+              </span>
+            </p>
+            <Transcript lines={call.transcription.lines} />
+          </>
         ) : (
           <p className="muted">Транскрибации нет</p>
         )}
+        <LastRun task={call.transcriptionTask} />
+        <RunForm
+          intent="transcription"
+          label={call.transcription ? 'Перегенерировать' : 'Сгенерировать'}
+          confirmText={
+            call.analysis
+              ? 'Текущая транскрибация и анализ звонка будут удалены. Продолжить?'
+              : call.transcription && 'Текущая транскрибация будет удалена. Продолжить?'
+          }
+          disabled={disabled}
+          error={errorOf(['transcription'])}
+        />
+      </section>
 
-        {task && (
-          <p className="muted">
-            Последний запуск: {TASK_STATUS_LABELS[task.status]}, {formatDate(task.finishedAt ?? task.startedAt ?? task.createdAt)}
-            {task.error && <span className="error"> — {task.error}</span>}
-          </p>
+      <section>
+        <h2>Анализ</h2>
+        {call.analysis ? (
+          <Analysis analysis={call.analysis} />
+        ) : (
+          <p className="muted">{call.transcription ? 'Анализа нет' : 'Анализа нет: он делается по транскрибации, сначала сгенерируйте её'}</p>
         )}
-
-        {/* Sends a POST to this page's URL, which runs callAction. */}
-        <Form
-          method="post"
-          onSubmit={(event) => {
-            if (call.transcription && !confirm('Текущая транскрибация будет удалена. Продолжить?')) event.preventDefault();
-          }}
-        >
-          <button type="submit" disabled={inProgress || navigation.state !== 'idle'}>
-            {call.transcription ? 'Перегенерировать' : 'Сгенерировать'}
-          </button>{' '}
-          {result?.error && <span className="error">{result.error}</span>}
-        </Form>
+        <LastRun task={call.analysisTask} />
+        <RunForm
+          intent="analysis"
+          label={call.analysis ? 'Перегенерировать' : 'Сгенерировать'}
+          confirmText={call.analysis && 'Текущий анализ будет удалён. Продолжить?'}
+          disabled={disabled || !call.transcription}
+          error={errorOf(['analysis'])}
+          hint="по промту по умолчанию"
+        />
       </section>
     </>
+  );
+}
+
+/** The status with who reviewed the call, and for an admin the button that changes it. */
+function ReviewStatus({ call, error, disabled }: { call: CallDetails; error: string | null; disabled: boolean }) {
+  const me = useCurrentUser();
+  const next = call.status === 'REVIEWED' ? 'UNREVIEWED' : 'REVIEWED';
+  return (
+    <Form method="post" className="row">
+      <StatusBadge status={call.status} />
+      {call.review && (
+        <span className="muted">
+          {call.review.reviewerName ?? 'удалённый пользователь'}, {formatDate(call.review.reviewedAt)}
+        </span>
+      )}
+      {canReview(me) && (
+        <button type="submit" name="intent" value={next} disabled={disabled}>
+          {next === 'REVIEWED' ? 'Отметить проверенным' : 'Снять отметку'}
+        </button>
+      )}
+      {error && <span className="error">{error}</span>}
+    </Form>
+  );
+}
+
+/** The text of the transcription, phrase by phrase with its time; only to read. */
+function Transcript({ lines }: { lines: TranscriptLine[] }) {
+  if (lines.length === 0) return <p className="muted">В транскрибации нет текста</p>;
+  return (
+    <div className="transcript">
+      {lines.map((line, index) => (
+        <p key={index}>
+          {line.start !== null && <span className="time">{formatDuration(Math.floor(line.start))}</span>}
+          {line.text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function Analysis({ analysis }: { analysis: NonNullable<CallDetails['analysis']> }) {
+  const total = analysis.scores.reduce((sum, { score }) => sum + score, 0);
+  return (
+    <>
+      <p>
+        Рейтинг <strong>{formatRating(analysis.rating)}</strong>{' '}
+        <span className="muted">
+          ({total} из {analysis.scores.length * MAX_SCORE} баллов), промт{' '}
+          {analysis.promptName ? `«${analysis.promptName}»` : 'удалён'}, создан {formatDate(analysis.createdAt)}
+        </span>
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Категория</th>
+            <th>Оценка</th>
+            <th>Обоснование</th>
+          </tr>
+        </thead>
+        <tbody>
+          {analysis.scores.map((score) => (
+            <tr key={score.category}>
+              <td>{score.category}</td>
+              <td>
+                {score.score} / {MAX_SCORE}
+              </td>
+              <td>{score.comment || <span className="muted">—</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>Резюме</h3>
+      <p className="summary">{analysis.summary}</p>
+    </>
+  );
+}
+
+function LastRun({ task }: { task: TaskInfo | null }) {
+  if (!task) return null;
+  return (
+    <p className="muted">
+      Последний запуск: {TASK_STATUS_LABELS[task.status]}, {formatDate(task.finishedAt ?? task.startedAt ?? task.createdAt)}
+      {task.error && <span className="error"> — {task.error}</span>}
+    </p>
+  );
+}
+
+/** Sends a POST to this page's URL, which runs callAction; asks first if the current result will be deleted. */
+function RunForm(props: {
+  intent: CallIntent;
+  label: string;
+  confirmText: string | false | null;
+  disabled: boolean;
+  error: string | null;
+  hint?: ReactNode;
+}) {
+  return (
+    <Form
+      method="post"
+      className="row"
+      onSubmit={(event) => {
+        if (props.confirmText && !confirm(props.confirmText)) event.preventDefault();
+      }}
+    >
+      <button type="submit" name="intent" value={props.intent} disabled={props.disabled}>
+        {props.label}
+      </button>
+      {props.hint && <span className="muted">{props.hint}</span>}
+      {props.error && <span className="error">{props.error}</span>}
+    </Form>
   );
 }

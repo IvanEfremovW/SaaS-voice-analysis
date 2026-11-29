@@ -31,6 +31,11 @@ h2 {
   font-size: 18px;
 }
 
+h3 {
+  margin: 16px 0 8px;
+  font-size: 15px;
+}
+
 section {
   margin-bottom: 32px;
 }
@@ -100,6 +105,41 @@ input {
 .sidebar a.active {
   background: #ddf4ff;
   font-weight: 600;
+}
+
+.sidebar .account {
+  margin: 0 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.sidebar .account p {
+  margin: 0 0 8px;
+}
+
+/* The login page: a small form in the middle of the screen */
+.login {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  background: var(--sidebar);
+}
+
+.login form {
+  width: 320px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.login label.field {
+  max-width: none;
+}
+
+.login input {
+  width: 100%;
+  box-sizing: border-box;
 }
 
 main {
@@ -194,23 +234,102 @@ table.details th {
   background: #eaeef2;
 }
 
-.badge.TRANSCRIBING,
-.badge.ANALYZING {
-  background: #ddf4ff;
-  color: #0550ae;
-}
-
-.badge.TRANSCRIBED {
+.badge.REVIEWED {
   background: #dafbe1;
   color: #116329;
 }
 
-.badge.ANALYZED {
-  background: #aceebb;
-  color: #116329;
+.badge.default {
+  background: #ddf4ff;
+  color: #0550ae;
 }
 
-.badge.FAILED {
-  background: #ffebe9;
-  color: var(--danger);
+/* Inputs and buttons in one line, e.g. a form of a category */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.row input[name='name'] {
+  width: 220px;
+}
+
+.row input[name='description'] {
+  flex: 1;
+  min-width: 240px;
+}
+
+h2.spaced {
+  margin-top: 32px;
+}
+
+/* The checkbox column of the calls list, and the bar that changes the chosen calls */
+th.pick,
+td.pick {
+  width: 24px;
+}
+
+.bulk {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+}
+
+ul.plain {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+ul.plain li {
+  margin-bottom: 8px;
+}
+
+/* A label above its field */
+label.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  max-width: 800px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+textarea {
+  font: inherit;
+  padding: 6px;
+  resize: vertical;
+}
+
+/* The text of a transcription: a box that scrolls when the call is long */
+.transcript {
+  max-width: 800px;
+  max-height: 420px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+}
+
+.transcript p {
+  margin: 4px 0;
+}
+
+.transcript .time {
+  display: inline-block;
+  width: 48px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary {
+  max-width: 800px;
+  white-space: pre-wrap;
 }

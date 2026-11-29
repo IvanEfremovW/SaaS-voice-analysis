@@ -6,6 +6,15 @@ function required(name: string): string {
   return value;
 }
 
+/** Both settings or neither: SYSTEM_ADMIN_EMAIL and SYSTEM_ADMIN_PASSWORD. */
+function systemAdmin(): { email: string; password: string } | null {
+  const email = process.env.SYSTEM_ADMIN_EMAIL;
+  const password = process.env.SYSTEM_ADMIN_PASSWORD;
+  if (!email && !password) return null;
+  if (!email || !password) throw new Error('SYSTEM_ADMIN_EMAIL и SYSTEM_ADMIN_PASSWORD задаются вместе');
+  return { email, password };
+}
+
 export const config = {
   port: Number(required('PORT')),
   databaseUrl: required('DATABASE_URL'),
@@ -17,4 +26,6 @@ export const config = {
     secretKey: required('S3_SECRET_KEY'),
     bucket: required('S3_BUCKET'),
   },
+  // The one system admin, made on the first start (userService.ensureSystemAdmin); optional afterwards.
+  systemAdmin: systemAdmin(),
 };

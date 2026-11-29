@@ -1,8 +1,8 @@
 import type { DatabaseClient } from '#app/infrastructure/database.ts';
 import type { User as UserRow } from '#app/generated/prisma/client.ts';
 import { UserError } from './entity.ts';
-import type { UpdateUserInput, User } from './entity.ts';
-import type { NewUser, UserWithPasswordHash } from './types.ts';
+import type { User } from './entity.ts';
+import type { NewUser, UserChange, UserWithPasswordHash } from './types.ts';
 
 export class UserRepository {
   #db: DatabaseClient;
@@ -24,6 +24,12 @@ export class UserRepository {
     return row && toUser(row);
   }
 
+  /** The system admin with their password hash; null while there is none. */
+  async findSystemAdmin(): Promise<UserWithPasswordHash | null> {
+    const row = await this.#db.user.findFirst({ where: { role: 'SYSTEM_ADMIN' } });
+    return row && { user: toUser(row), passwordHash: row.password_hash };
+  }
+
   /** The user with their password hash, to check a password. */
   async findWithPasswordHash(email: string): Promise<UserWithPasswordHash | null> {
     const row = await this.#db.user.findUnique({ where: { email } });
@@ -36,7 +42,7 @@ export class UserRepository {
   }
 
   /** Null if there is no such user. */
-  async update(id: string, input: UpdateUserInput): Promise<User | null> {
+  async update(id: string, input: UserChange): Promise<User | null> {
     try {
       return toUser(await this.#db.user.update({ where: { id }, data: input }));
     } catch (err) {

@@ -1,3 +1,5 @@
+import { redirect } from 'react-router';
+
 /** An error answer of the backend. Thrown while a page loads, it makes React Router draw ErrorPage. */
 export class HttpError extends Error {
   status: number;
@@ -7,13 +9,20 @@ export class HttpError extends Error {
   }
 }
 
-// Every request to the backend goes through here, so things like "on a 401 go to the login page"
-// can later be added in this one place.
-async function request<T>(method: string, path: string): Promise<T> {
-  const res = await fetch(`/api${path}`, { method });
-  const body = res.status === 204 ? undefined : await res.json().catch(() => ({}));
-  if (!res.ok) throw new HttpError(res.status, body?.error ?? `Ошибка сервера (${res.status})`);
-  return body as T;
+// Every request to the backend goes through here.
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method,
+    ...(body !== undefined && { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
+  });
+  // Not logged in, or the session has ended: to the login page, which comes back here afterwards.
+  // Requests run in loaders and actions, where React Router follows a thrown redirect.
+  if (res.status === 401 && path !== '/auth/login') {
+    throw redirect(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+  }
+  const answer = res.status === 204 ? undefined : await res.json().catch(() => ({}));
+  if (!res.ok) throw new HttpError(res.status, answer?.error ?? `Ошибка сервера (${res.status})`);
+  return answer as T;
 }
 
 export const api = {
@@ -24,6 +33,8 @@ export const api = {
     const search = params.toString();
     return request<T>('GET', search ? `${path}?${search}` : path);
   },
-  post: (path: string) => request<void>('POST', path),
+  post: <T = void>(path: string, body?: unknown) => request<T>('POST', path, body),
+  patch: <T = void>(path: string, body: unknown) => request<T>('PATCH', path, body),
+  put: <T = void>(path: string, body: unknown) => request<T>('PUT', path, body),
   delete: (path: string) => request<void>('DELETE', path),
 };

@@ -13,8 +13,10 @@ export type Call = {
   durationSec: number;
   /** The recording; its content is at GET /calls/:id/recording. */
   fileId: string;
-  /** Current processing stage. */
+  /** Whether an admin has reviewed the call. */
   status: Status;
+  /** The analysis's share of the possible score, from 0 to 1; null while the call has no analysis. */
+  rating: number | null;
   createdAt: string;
   updatedAt: string;
 };

@@ -56,8 +56,8 @@ describe('call routes', () => {
 
   it('GET /calls passes the filters', async () => {
     const list = mock.method(callService, 'list', async () => [call]);
-    await fetch(`${base}/calls?userId=u1&status=FAILED&from=2026-11-01`);
-    assert.deepEqual(list.mock.calls[0]?.arguments[0], { userId: 'u1', status: 'FAILED', from: '2026-11-01' });
+    await fetch(`${base}/calls?userId=u1&status=REVIEWED&from=2026-11-01`);
+    assert.deepEqual(list.mock.calls[0]?.arguments[0], { userId: 'u1', status: 'REVIEWED', from: '2026-11-01' });
   });
 
   it('GET /calls/:id/recording returns the audio', async () => {
@@ -81,10 +81,10 @@ describe('call routes', () => {
     const updateStatus = mock.method(callService, 'updateStatus', async () => ({}) as never);
 
     await fetch(`${base}/calls/c1`, { method: 'PATCH', body: JSON.stringify({ durationSec: 100 }) });
-    await fetch(`${base}/calls/c1/status`, { method: 'PATCH', body: JSON.stringify({ value: 'TRANSCRIBING' }) });
+    await fetch(`${base}/calls/c1/status`, { method: 'PATCH', body: JSON.stringify({ value: 'REVIEWED', reviewerId: 'admin1' }) });
 
     assert.deepEqual(update.mock.calls[0]?.arguments, ['c1', { durationSec: 100 }]);
-    assert.deepEqual(updateStatus.mock.calls[0]?.arguments, ['c1', { value: 'TRANSCRIBING' }]);
+    assert.deepEqual(updateStatus.mock.calls[0]?.arguments, ['c1', { value: 'REVIEWED', reviewerId: 'admin1' }]);
   });
 
   it('DELETE /calls/:id answers 204', async () => {

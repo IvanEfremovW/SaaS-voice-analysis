@@ -1,55 +1,81 @@
 import assert from 'node:assert/strict';
-import type { IncomingMessage } from 'node:http';
 import { describe, it } from 'node:test';
 import { DataProvider } from '#backend/infrastructure/data-provider.ts';
 import type { HttpError } from '#backend/infrastructure/http.ts';
 import { UserClient } from '#backend/modules/user/client.ts';
-import type { User } from '#backend/modules/user/entity.ts';
+import type { CreateUserInput, User } from '#backend/modules/user/entity.ts';
 import { UserService } from '#backend/modules/user/service.ts';
 import type { ProviderUser } from '#backend/modules/user/types.ts';
 
+const root: User = { id: 'u0', name: 'Системный администратор', email: 'root@example.com', role: 'SYSTEM_ADMIN' };
+const anna: User = { id: 'u1', name: 'Анна', email: 'anna@example.com', role: 'ADMIN' };
+const boris: User = { id: 'u2', name: 'Борис', email: 'boris@example.com', role: 'USER' };
+
 class FakeUserClient extends UserClient {
+  created: CreateUserInput[] = [];
+  passwords: string[] = [];
   deleted: string[] = [];
   constructor() {
     super(new DataProvider('http://data-provider'));
   }
   override async list(): Promise<ProviderUser[]> {
     const secret = { passwordHash: 'x' };
-    return [
-      { id: 'u1', name: 'Анна', email: 'anna@example.com', role: 'ADMIN', ...secret },
-      { id: 'u2', name: 'Борис', email: 'boris@example.com', role: 'USER', ...secret },
-    ];
+    return [anna, boris].map((user) => ({ ...user, ...secret }));
+  }
+  override async create(input: CreateUserInput): Promise<ProviderUser> {
+    this.created.push(input);
+    return { id: 'u9', name: input.name!, email: input.email!, role: input.role ?? 'USER' };
+  }
+  override async setPassword(id: string, password: string): Promise<void> {
+    this.passwords.push(`${id}: ${password}`);
   }
   override async delete(id: string): Promise<void> {
     this.deleted.push(id);
   }
 }
 
-const req = {} as IncomingMessage;
-const anna: User = { id: 'u1', name: 'Анна', email: 'anna@example.com', role: 'ADMIN' };
-const boris: User = { id: 'u2', name: 'Борис', email: 'boris@example.com', role: 'USER' };
+const forbidden = (err: HttpError) => err.status === 403;
 
 describe('UserService', () => {
   it('gives only the fields meant for the browser', async () => {
-    const users = await new UserService(new FakeUserClient(), 'anna@example.com').list();
-    assert.deepEqual(users, [anna, boris]);
+    assert.deepEqual(await new UserService(new FakeUserClient()).list(), [anna, boris]);
   });
 
-  it('finds the current user by CURRENT_USER_EMAIL', async () => {
-    assert.deepEqual(await new UserService(new FakeUserClient(), 'boris@example.com').current(req), boris);
-    await assert.rejects(
-      new UserService(new FakeUserClient(), 'nobody@example.com').current(req),
-      (err: HttpError) => err.status === 401,
-    );
-  });
-
-  it('lets only an admin delete users, and not themselves', async () => {
+  it('lets the system admin create users, sending on only the known fields', async () => {
     const client = new FakeUserClient();
-    const service = new UserService(client, 'anna@example.com');
+    const service = new UserService(client);
+    const input = { name: 'Ольга', email: 'olga@example.com', role: 'ADMIN', password: 'long password', extra: 1 };
+    const user = await service.create(root, input as CreateUserInput);
 
-    await assert.rejects(service.delete(boris, 'u1'), (err: HttpError) => err.status === 403);
-    await assert.rejects(service.delete(anna, 'u1'), (err: HttpError) => err.status === 400);
-    await service.delete(anna, 'u2');
+    assert.deepEqual(client.created, [{ name: 'Ольга', email: 'olga@example.com', role: 'ADMIN', password: 'long password' }]);
+    assert.deepEqual(user, { id: 'u9', name: 'Ольга', email: 'olga@example.com', role: 'ADMIN' });
+  });
+
+  it('lets the system admin set anyone\'s password, their own too', async () => {
+    const client = new FakeUserClient();
+    const service = new UserService(client);
+    await service.setPassword(root, 'u2', { password: 'new password' });
+    await service.setPassword(root, 'u0', { password: 'own password' });
+    assert.deepEqual(client.passwords, ['u2: new password', 'u0: own password']);
+    await assert.rejects(service.setPassword(root, 'u2', {}), (err: HttpError) => err.status === 400);
+  });
+
+  it('lets the system admin delete users, but not themselves', async () => {
+    const client = new FakeUserClient();
+    const service = new UserService(client);
+    await assert.rejects(service.delete(root, 'u0'), (err: HttpError) => err.status === 400);
+    await service.delete(root, 'u2');
     assert.deepEqual(client.deleted, ['u2']);
+  });
+
+  it('refuses admins and employees: only the system admin manages users', async () => {
+    const client = new FakeUserClient();
+    const service = new UserService(client);
+    for (const by of [anna, boris]) {
+      await assert.rejects(service.create(by, { name: 'x', email: 'x@example.com', password: 'long password' }), forbidden);
+      await assert.rejects(service.setPassword(by, 'u2', { password: 'new password' }), forbidden);
+      await assert.rejects(service.delete(by, 'u2'), forbidden);
+    }
+    assert.deepEqual([client.created, client.passwords, client.deleted], [[], [], []]);
   });
 });

@@ -1,8 +1,10 @@
-import type { LoaderFunctionArgs, RouteObject } from 'react-router';
+import type { ActionFunctionArgs, LoaderFunctionArgs, RouteObject } from 'react-router';
 import type { Call, CallSort } from '#backend/modules/call/entity.ts';
 import type { User } from '#backend/modules/user/entity.ts';
-import { api } from '#frontend/api.ts';
+import { HttpError, api } from '#frontend/api.ts';
 import { CallsPage } from './CallsPage.tsx';
+
+const SORTS: CallSort[] = ['startedAt', 'userName', 'clientPhone', 'durationSec', 'rating'];
 
 /**
  * Gets the calls, filtered and sorted as the URL says (/calls?userId=...&sort=durationSec&order=asc),
@@ -10,7 +12,8 @@ import { CallsPage } from './CallsPage.tsx';
  */
 export async function callsLoader({ request }: LoaderFunctionArgs) {
   const query = new URL(request.url).searchParams;
-  const sort = (query.get('sort') || 'startedAt') as CallSort;
+  // An unknown sort (e.g. an old link sorted by direction) falls back to the newest first.
+  const sort = SORTS.find((column) => column === query.get('sort')) ?? 'startedAt';
   const order = query.get('order') === 'asc' ? 'asc' : 'desc';
   const from = query.get('from');
   const to = query.get('to');
@@ -19,6 +22,7 @@ export async function callsLoader({ request }: LoaderFunctionArgs) {
     api.get<{ calls: Call[] }>('/calls', {
       userId: query.get('userId') ?? undefined,
       direction: query.get('direction') ?? undefined,
+      status: query.get('status') ?? undefined,
       // The form gives days ("2026-11-24") of the browser's time zone; "to" includes its whole day.
       from: from ? startOfDay(from, 0) : undefined,
       to: to ? startOfDay(to, 1) : undefined,
@@ -37,8 +41,22 @@ function startOfDay(date: string, days: number): string {
   return day.toISOString();
 }
 
+/** Runs when the "Изменить статус" form is sent: one status for all the chosen calls; then the list reloads. */
+export async function callsAction({ request }: ActionFunctionArgs) {
+  const form = await request.formData();
+  const ids = form.getAll('ids').map(String);
+  try {
+    const { updated } = await api.patch<{ updated: number }>('/calls/status', { ids, status: form.get('status') });
+    return { updated, error: null };
+  } catch (err) {
+    if (!(err instanceof HttpError)) throw err;
+    return { updated: 0, error: err.message };
+  }
+}
+
 export const callsRoute: RouteObject = {
   path: '/calls',
   loader: callsLoader,
+  action: callsAction,
   Component: CallsPage,
 };

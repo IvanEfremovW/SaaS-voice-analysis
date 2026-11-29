@@ -15,9 +15,11 @@ export class HttpError extends Error {
 export type Route = {
   method: string;
   pattern: RegExp;
-  /** `id` is the first group of the pattern, if it has one. */
-  handler: (req: IncomingMessage, res: ServerResponse, url: URL, id: string) => Promise<void>;
+  /** `id` and `secondId` are the first and second groups of the pattern, if it has them. */
+  handler: (req: IncomingMessage, res: ServerResponse, url: URL, id: string, secondId: string) => Promise<void>;
 };
+
+const MAX_JSON_BYTES = 1024 * 1024;
 
 /**
  * Answers the request with the first matching route and returns true, or returns false if none matches.
@@ -29,7 +31,7 @@ export async function handleRoutes(routes: Route[], req: IncomingMessage, res: S
     const match = route.pattern.exec(url.pathname);
     if (!match || route.method !== req.method) continue;
     try {
-      await route.handler(req, res, url, decodeURIComponent(match[1] ?? ''));
+      await route.handler(req, res, url, decodeURIComponent(match[1] ?? ''), decodeURIComponent(match[2] ?? ''));
     } catch (err) {
       if (!(err instanceof HttpError)) console.error(err);
       if (res.headersSent) res.destroy();
@@ -39,6 +41,24 @@ export async function handleRoutes(routes: Route[], req: IncomingMessage, res: S
     return true;
   }
   return false;
+}
+
+/** The JSON body of the request ({} if it is empty); 400 if it is not JSON, 413 if it is over 1 MB. */
+export async function readJson<T>(req: IncomingMessage): Promise<T> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_JSON_BYTES) throw new HttpError(413, 'Тело запроса больше 1 МБ');
+    chunks.push(chunk as Buffer);
+  }
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  if (!text) return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new HttpError(400, 'Тело запроса должно быть корректным JSON');
+  }
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {

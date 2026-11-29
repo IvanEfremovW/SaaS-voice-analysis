@@ -3,9 +3,9 @@ import type { Prisma } from '#app/generated/prisma/client.ts';
 import { CallError } from './entity.ts';
 import type { Call, CallFilter, CallMetadata } from './entity.ts';
 
-type CallRow = Prisma.CallGetPayload<{ include: { status: true } }>;
+const include = { status: true, analysis: { select: { rating: true } } } as const;
 
-const include = { status: true } as const;
+type CallRow = Prisma.CallGetPayload<{ include: typeof include }>;
 
 export class CallRepository {
   #db: DatabaseClient;
@@ -14,7 +14,7 @@ export class CallRepository {
     this.#db = db;
   }
 
-  /** Creates the call together with its UPLOADED status, atomically (one nested write). */
+  /** Creates the call together with its UNREVIEWED status, atomically (one nested write). */
   async create(metadata: CallMetadata, fileId: string): Promise<Call> {
     try {
       const row = await this.#db.call.create({
@@ -25,7 +25,7 @@ export class CallRepository {
           duration_sec: metadata.durationSec,
           user: { connect: { id: metadata.userId } },
           file: { connect: { id: fileId } },
-          status: { create: { value: 'UPLOADED' } },
+          status: { create: { value: 'UNREVIEWED' } },
         },
         include,
       });
@@ -111,10 +111,12 @@ function toCall(row: CallRow): Call {
     status: {
       id: row.status.id,
       value: row.status.value,
-      error: row.status.error,
+      reviewerId: row.status.reviewer_id,
+      reviewedAt: row.status.reviewed_at?.toISOString() ?? null,
       createdAt: row.status.created_at.toISOString(),
       updatedAt: row.status.updated_at.toISOString(),
     },
+    rating: row.analysis?.rating ?? null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };

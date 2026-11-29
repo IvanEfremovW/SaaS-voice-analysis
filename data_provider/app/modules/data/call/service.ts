@@ -12,6 +12,9 @@ import { CALL_DIRECTIONS, CallError } from './entity.ts';
 import type { Call, CallFilter, CallMetadata, CreateCallInput, Recording, UpdateCallInput } from './entity.ts';
 import { CallRepository } from './repository.ts';
 
+// Most calls whose status one request changes.
+const MAX_BATCH = 1000;
+
 export class CallService {
   #calls: CallRepository;
   #files: FileService;
@@ -25,7 +28,7 @@ export class CallService {
     this.#transcriptions = transcriptions;
   }
 
-  /** Uploads the recording (with the file module's validation), then saves the call with status UPLOADED. */
+  /** Uploads the recording (with the file module's validation), then saves the call as UNREVIEWED. */
   async create({ recording, ...metadata }: CreateCallInput): Promise<Call> {
     const checked = validate(metadata, true) as CallMetadata;
     const file = await this.#uploadRecording(recording);
@@ -62,8 +65,8 @@ export class CallService {
   }
 
   /**
-   * Replaces the recording. Its transcription no longer matches the audio, so it is deleted
-   * and processing starts again from UPLOADED.
+   * Replaces the recording. Its transcription no longer matches the audio, so it is deleted,
+   * and the analysis made from it with it. The status stays: only an admin changes it.
    */
   async replaceRecording(id: string, recording: Recording): Promise<Call> {
     const call = await this.get(id);
@@ -75,7 +78,6 @@ export class CallService {
       throw err;
     }
     await this.#deleteTranscription(id);
-    await this.#statuses.update(call.status.id, { value: 'UPLOADED' });
     await this.#files.delete(call.fileId).catch((err) => console.error(`Старая запись ${call.fileId} не удалена:`, err));
     return this.get(id);
   }
@@ -84,7 +86,17 @@ export class CallService {
     return this.#statuses.update((await this.get(id)).status.id, input);
   }
 
-  /** Deletes the call with everything that belongs to it: transcription, status and recording. */
+  /** One status for many calls, in one write; unknown ids are skipped. Gives how many calls were changed. */
+  async updateStatuses(input: UpdateStatusInput & { ids: string[] }): Promise<number> {
+    if (typeof input !== 'object' || input === null) throw new CallError(400, 'Тело запроса должно быть JSON-объектом');
+    const { ids, ...status } = input;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_BATCH || !ids.every((id) => typeof id === 'string' && id)) {
+      throw new CallError(400, `Поле "ids" должно быть списком от 1 до ${MAX_BATCH} id звонков`);
+    }
+    return this.#statuses.updateForCalls([...new Set(ids)], status);
+  }
+
+  /** Deletes the call with everything that belongs to it: transcription, analysis, tasks, status and recording. */
   async delete(id: string): Promise<void> {
     const call = await this.get(id);
     await this.#deleteTranscription(id);
@@ -96,6 +108,7 @@ export class CallService {
     return this.#files.upload({ name: name || 'recording', type: 'call_recording', data });
   }
 
+  /** Deletes the transcription's file too; the database deletes its analysis. */
   async #deleteTranscription(callId: string): Promise<void> {
     for (const transcription of await this.#transcriptions.list(callId)) {
       await this.#transcriptions.delete(transcription.id);

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { after, afterEach, before, describe, it, mock } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it, mock } from 'node:test';
 import { HttpError } from '#backend/infrastructure/http.ts';
 import { handleCallRequest } from '#backend/modules/call/api.ts';
 import type { Call } from '#backend/modules/call/entity.ts';
 import { callService } from '#backend/modules/call/service.ts';
+import type { User } from '#backend/modules/user/entity.ts';
+import { authService } from '#backend/modules/auth/service.ts';
 
 let base: string;
 let server: http.Server;
@@ -20,6 +22,8 @@ before(async () => {
   base = `http://localhost:${(server.address() as AddressInfo).port}`;
 });
 after(() => server.close());
+const anna: User = { id: 'u1', name: 'Анна', email: 'anna@example.com', role: 'ADMIN' };
+beforeEach(() => mock.method(authService, 'current', async () => anna));
 afterEach(() => mock.restoreAll());
 
 describe('call routes', () => {
@@ -28,7 +32,7 @@ describe('call routes', () => {
     const res = await fetch(`${base}/api/calls?userId=u1&direction=&sort=durationSec&order=asc`);
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { calls: [{ id: 'c1' }] });
-    assert.deepEqual(list.mock.calls[0]?.arguments, [{ userId: 'u1', sort: 'durationSec', order: 'asc' }]);
+    assert.deepEqual(list.mock.calls[0]?.arguments, [anna, { userId: 'u1', sort: 'durationSec', order: 'asc' }]);
   });
 
   it('answers with the status of an HttpError', async () => {
@@ -62,7 +66,32 @@ describe('call routes', () => {
     const request = mock.method(callService, 'requestTranscription', async () => {});
     const res = await fetch(`${base}/api/calls/c1/transcription`, { method: 'POST' });
     assert.equal(res.status, 204);
-    assert.deepEqual(request.mock.calls[0]?.arguments, ['c1']);
+    assert.deepEqual(request.mock.calls[0]?.arguments, [anna, 'c1']);
+  });
+
+  it('POST /api/calls/:id/analysis asks for a new analysis', async () => {
+    const request = mock.method(callService, 'requestAnalysis', async () => {});
+    const res = await fetch(`${base}/api/calls/c1/analysis`, { method: 'POST' });
+    assert.equal(res.status, 204);
+    assert.deepEqual(request.mock.calls[0]?.arguments, [anna, 'c1']);
+  });
+
+  it('PATCH /api/calls/:id/status changes the status as the current user', async () => {
+    const setStatus = mock.method(callService, 'setStatus', async () => {});
+    const res = await fetch(`${base}/api/calls/c1/status`, { method: 'PATCH', body: JSON.stringify({ status: 'REVIEWED' }) });
+    assert.equal(res.status, 204);
+    assert.deepEqual(setStatus.mock.calls[0]?.arguments, [anna, 'c1', 'REVIEWED']);
+
+    const broken = await fetch(`${base}/api/calls/c1/status`, { method: 'PATCH', body: '{oops' });
+    assert.equal(broken.status, 400);
+  });
+
+  it('PATCH /api/calls/status changes many calls as the current user', async () => {
+    const setStatuses = mock.method(callService, 'setStatuses', async () => 2);
+    const body = { ids: ['c1', 'c2'], status: 'REVIEWED' };
+    const res = await fetch(`${base}/api/calls/status`, { method: 'PATCH', body: JSON.stringify(body) });
+    assert.deepEqual(await res.json(), { updated: 2 });
+    assert.deepEqual(setStatuses.mock.calls[0]?.arguments, [anna, body]);
   });
 
   it('leaves other routes to the caller', async () => {

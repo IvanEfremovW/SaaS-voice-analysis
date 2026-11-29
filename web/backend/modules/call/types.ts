@@ -1,6 +1,6 @@
 // Answers of data_provider (only the fields the backend uses).
 
-import type { CallDirection, CallStatus, TaskStatus } from './entity.ts';
+import type { CallDirection, CallStatus, CategoryScore, TaskStatus } from './entity.ts';
 
 export type ProviderCall = {
   id: string;
@@ -10,11 +10,13 @@ export type ProviderCall = {
   startedAt: string;
   durationSec: number;
   fileId: string;
-  status: { value: CallStatus; error: string | null };
+  status: { value: CallStatus; reviewerId: string | null; reviewedAt: string | null };
+  rating: number | null;
 };
 
 export type ProviderCallFilter = {
   userId?: string | undefined;
+  status?: CallStatus | undefined;
   from?: string | undefined;
   to?: string | undefined;
 };
@@ -29,6 +31,24 @@ export type ProviderTranscription = {
   id: string;
   callId: string;
   fileId: string;
+  createdAt: string;
+};
+
+/** The JSON the transcription module saves (only the fields the backend uses). */
+export type ProviderTranscriptionDocument = {
+  text?: unknown;
+  /** Phrases split at pauses and sentence ends */
+  utterances?: unknown;
+};
+
+export type ProviderAnalysis = {
+  id: string;
+  callId: string;
+  promptId: string | null;
+  /** The analysis module adds "comment"; other modules may not. */
+  scores: (Omit<CategoryScore, 'comment'> & { comment?: unknown })[];
+  rating: number;
+  summary: string;
   createdAt: string;
 };
 

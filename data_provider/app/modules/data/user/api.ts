@@ -1,13 +1,15 @@
-// POST   /users                  { name, email, password, role? } -> 201 { user }
+// POST   /users                  { name, email, password, role? } -> 201 { user }  (role USER or ADMIN)
 // GET    /users                                                  -> { users }
 // GET    /users/:id                                              -> { user }
-// PATCH  /users/:id              { name?, email?, role? }        -> { user }
-// PUT    /users/:id/password     { password }                    -> 204
+// PATCH  /users/:id              { name?, email?, role? }        -> { user }  (the system admin's role stays)
+// PUT    /users/:id/password     { password }                    -> 204  (ends the user's sessions)
 // POST   /users/check-password   { email, password }             -> { user }  (401 if either is wrong)
-// DELETE /users/:id                                              -> 204 (409 if the user still has calls)
+// DELETE /users/:id                                              -> 204 (409 if the user still has calls, or is the system admin)
 //
+// Roles: USER, ADMIN (also reviews calls), SYSTEM_ADMIN (also manages users and prompts). There is one
+// SYSTEM_ADMIN, made at start from SYSTEM_ADMIN_EMAIL / SYSTEM_ADMIN_PASSWORD; the API never gives that role.
 // Passwords are 8-128 characters and stored only as hashes; no answer ever contains a password or hash.
-// This service doesn't know who is logged in: the caller (the web backend) lets only admins change passwords.
+// This service doesn't know who is logged in: the caller (the web backend) decides who may do what.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { UserError } from './entity.ts';

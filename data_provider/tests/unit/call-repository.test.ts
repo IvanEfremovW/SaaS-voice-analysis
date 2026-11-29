@@ -17,11 +17,13 @@ const row = {
   updated_at: new Date('2026-11-01T10:00:00Z'),
   status: {
     id: 's1',
-    value: 'UPLOADED',
-    error: null,
+    value: 'UNREVIEWED',
+    reviewer_id: null,
+    reviewed_at: null,
     created_at: new Date('2026-11-01T10:00:00Z'),
     updated_at: new Date('2026-11-01T10:00:00Z'),
   },
+  analysis: { rating: 0.9 },
 };
 
 const metadata = {
@@ -39,21 +41,28 @@ const fakeDb = (call: Record<string, Fn>, status: Record<string, Fn> = {}) =>
 const isCallError = (status: number) => (err: unknown) => err instanceof CallError && err.status === status;
 
 describe('CallRepository', () => {
-  it('maps a row with its status to a Call', async () => {
+  it('maps a row with its status and rating to a Call', async () => {
     const repo = new CallRepository(fakeDb({ findUnique: async () => row }));
     const call = await repo.findById('c1');
     assert.equal(call?.startedAt, '2026-11-01T06:00:00.000Z');
     assert.equal(call?.fileId, 'f1');
     assert.deepEqual(call?.status, {
       id: 's1',
-      value: 'UPLOADED',
-      error: null,
+      value: 'UNREVIEWED',
+      reviewerId: null,
+      reviewedAt: null,
       createdAt: '2026-11-01T10:00:00.000Z',
       updatedAt: '2026-11-01T10:00:00.000Z',
     });
+    assert.equal(call?.rating, 0.9);
   });
 
-  it('creates the call with a new UPLOADED status in one write', async () => {
+  it('has no rating while the call has no analysis', async () => {
+    const repo = new CallRepository(fakeDb({ findUnique: async () => ({ ...row, analysis: null }) }));
+    assert.equal((await repo.findById('c1'))?.rating, null);
+  });
+
+  it('creates the call with a new UNREVIEWED status in one write', async () => {
     let args: { data: Record<string, unknown> } | undefined;
     const repo = new CallRepository(
       fakeDb({
@@ -64,7 +73,7 @@ describe('CallRepository', () => {
       }),
     );
     await repo.create(metadata, 'f1');
-    assert.deepEqual(args?.data.status, { create: { value: 'UPLOADED' } });
+    assert.deepEqual(args?.data.status, { create: { value: 'UNREVIEWED' } });
     assert.deepEqual(args?.data.file, { connect: { id: 'f1' } });
     assert.deepEqual(args?.data.user, { connect: { id: 'u1' } });
   });
@@ -116,10 +125,10 @@ describe('CallRepository', () => {
         },
       }),
     );
-    await repo.list({ userId: 'u1', status: 'FAILED', from: '2026-11-01T00:00:00Z' });
+    await repo.list({ userId: 'u1', status: 'REVIEWED', from: '2026-11-01T00:00:00Z' });
     assert.deepEqual(where, {
       user_id: 'u1',
-      status: { value: 'FAILED' },
+      status: { value: 'REVIEWED' },
       started_at: { gte: new Date('2026-11-01T00:00:00Z') },
     });
   });

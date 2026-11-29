@@ -2,12 +2,8 @@ import type { CallDirection, CallStatus, TaskStatus } from '#backend/modules/cal
 import type { UserRole } from '#backend/modules/user/entity.ts';
 
 export const STATUS_LABELS: Record<CallStatus, string> = {
-  UPLOADED: 'Загружен',
-  TRANSCRIBING: 'Транскрибируется',
-  TRANSCRIBED: 'Транскрибирован',
-  ANALYZING: 'Анализируется',
-  ANALYZED: 'Проанализирован',
-  FAILED: 'Ошибка',
+  UNREVIEWED: 'Не проверен',
+  REVIEWED: 'Проверен',
 };
 
 export const DIRECTION_LABELS: Record<CallDirection, string> = {
@@ -25,6 +21,7 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 export const ROLE_LABELS: Record<UserRole, string> = {
   USER: 'Сотрудник',
   ADMIN: 'Администратор',
+  SYSTEM_ADMIN: 'Системный администратор',
 };
 
 /** "01.11.2026, 09:00" in the browser's time zone */
@@ -37,6 +34,11 @@ export function formatDuration(totalSec: number): string {
   const min = Math.floor(totalSec / 60);
   const sec = totalSec % 60;
   return `${min}:${String(sec).padStart(2, '0')}`;
+}
+
+/** 0.625 -> "63%" */
+export function formatRating(rating: number): string {
+  return `${Math.round(rating * 100)}%`;
 }
 
 /** 2048 -> "2 КБ" */

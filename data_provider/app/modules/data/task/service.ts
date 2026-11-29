@@ -1,8 +1,9 @@
 import { database } from '#app/infrastructure/database.ts';
+import { analysisService } from '#app/modules/data/analysis/service.ts';
+import type { AnalysisService } from '#app/modules/data/analysis/service.ts';
 import { CallError } from '#app/modules/data/call/entity.ts';
 import { callService } from '#app/modules/data/call/service.ts';
 import type { CallService } from '#app/modules/data/call/service.ts';
-import type { CallStatus } from '#app/modules/data/status/entity.ts';
 import { transcriptionService } from '#app/modules/data/transcription/service.ts';
 import type { TranscriptionService } from '#app/modules/data/transcription/service.ts';
 import { TASK_STATUSES, TASK_TYPES, TaskError } from './entity.ts';
@@ -18,27 +19,23 @@ const NEXT: Record<TaskStatus, TaskStatus[]> = {
   FAILED: [],
 };
 
-// The stage the call moves to when its task of this type moves to this status.
-const CALL_STAGE: Record<TaskType, Partial<Record<TaskStatus, CallStatus>>> = {
-  TRANSCRIPTION: { RUNNING: 'TRANSCRIBING', SUCCEEDED: 'TRANSCRIBED', FAILED: 'FAILED' },
-  ANALYSIS: { RUNNING: 'ANALYZING', SUCCEEDED: 'ANALYZED', FAILED: 'FAILED' },
-};
-
 export class TaskService {
   #tasks: TaskRepository;
   #calls: CallService;
   #transcriptions: TranscriptionService;
+  #analyses: AnalysisService;
 
-  constructor(tasks: TaskRepository, calls: CallService, transcriptions: TranscriptionService) {
+  constructor(tasks: TaskRepository, calls: CallService, transcriptions: TranscriptionService, analyses: AnalysisService) {
     this.#tasks = tasks;
     this.#calls = calls;
     this.#transcriptions = transcriptions;
+    this.#analyses = analyses;
   }
 
   /**
-   * Asks for a new run; a call has at most one unfinished task. A new transcription replaces the old one:
-   * the old one is deleted and the call goes back to UPLOADED. An analysis needs a transcription,
-   * and the call goes back to TRANSCRIBED.
+   * Asks for a new run; a call has at most one unfinished task. A new run replaces the old result:
+   * a transcription deletes the old transcription (and the analysis made from it), an analysis the old
+   * analysis. An analysis needs a transcription.
    */
   async create(input: CreateTaskInput): Promise<Task> {
     if (typeof input !== 'object' || input === null) throw new TaskError(400, 'Тело запроса должно быть JSON-объектом');
@@ -58,10 +55,9 @@ export class TaskService {
     const transcriptions = await this.#transcriptions.list(callId);
     if (type === 'TRANSCRIPTION') {
       for (const transcription of transcriptions) await this.#transcriptions.delete(transcription.id);
-      await this.#calls.updateStatus(callId, { value: 'UPLOADED' });
     } else {
       if (transcriptions.length === 0) throw new TaskError(409, `У звонка ${callId} нет транскрибации для анализа`);
-      await this.#calls.updateStatus(callId, { value: 'TRANSCRIBED' });
+      for (const analysis of await this.#analyses.list(callId)) await this.#analyses.delete(analysis.id);
     }
     return this.#tasks.create({ callId, type, metadata });
   }
@@ -76,7 +72,7 @@ export class TaskService {
     return this.#tasks.list(filter);
   }
 
-  /** Moves the task on (done by the worker running it), and the call to the matching stage. */
+  /** Moves the task on; done by the worker running it. */
   async update(id: string, input: UpdateTaskInput): Promise<Task> {
     if (typeof input !== 'object' || input === null) throw new TaskError(400, 'Тело запроса должно быть JSON-объектом');
     const status = checkStatus(input.status);
@@ -94,24 +90,32 @@ export class TaskService {
     if (!NEXT[task.status].includes(status)) {
       throw new TaskError(409, `Задание ${id} не может перейти из ${task.status} в ${status}`);
     }
-    if (task.type === 'TRANSCRIPTION' && status === 'SUCCEEDED' && (await this.#transcriptions.list(task.callId)).length === 0) {
-      throw new TaskError(409, `Задание не может завершиться успешно, пока транскрибация звонка ${task.callId} не сохранена (POST /transcriptions)`);
+    if (status === 'SUCCEEDED' && !(await this.#hasResult(task))) {
+      throw new TaskError(409, `Задание не может завершиться успешно, пока ${UNSAVED_RESULT[task.type](task.callId)}`);
     }
 
     const now = new Date();
-    const updated =
+    return (
       (await this.#tasks.update(id, {
         status,
         error,
         ...(status === 'RUNNING' && { startedAt: now }),
         ...((status === 'SUCCEEDED' || status === 'FAILED') && { finishedAt: now }),
-      })) ?? notFound(id);
+      })) ?? notFound(id)
+    );
+  }
 
-    const stage = CALL_STAGE[task.type][status];
-    if (stage) await this.#calls.updateStatus(task.callId, { value: stage, ...(error !== null && { error }) });
-    return updated;
+  async #hasResult({ type, callId }: Task): Promise<boolean> {
+    const results = type === 'TRANSCRIPTION' ? await this.#transcriptions.list(callId) : await this.#analyses.list(callId);
+    return results.length > 0;
   }
 }
+
+// What a task of each type has to save before it succeeds, and where.
+const UNSAVED_RESULT: Record<TaskType, (callId: string) => string> = {
+  TRANSCRIPTION: (callId) => `транскрибация звонка ${callId} не сохранена (POST /transcriptions)`,
+  ANALYSIS: (callId) => `анализ звонка ${callId} не сохранён (POST /analyses)`,
+};
 
 function checkType(type: unknown): TaskType {
   if (!TASK_TYPES.includes(type as TaskType)) throw new TaskError(400, `Поле "type" должно быть одним из: ${TASK_TYPES.join(', ')}`);
@@ -129,4 +133,4 @@ function notFound(id: string): never {
   throw new TaskError(404, `Задание ${id} не найдено`);
 }
 
-export const taskService = new TaskService(new TaskRepository(database), callService, transcriptionService);
+export const taskService = new TaskService(new TaskRepository(database), callService, transcriptionService, analysisService);
