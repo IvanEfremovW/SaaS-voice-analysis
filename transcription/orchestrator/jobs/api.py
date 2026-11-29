@@ -128,6 +128,8 @@ def create_app(
         language: str | None = Form(None), beam_size: int | None = Form(None, ge=1, le=10),
         condition_on_previous_text: bool | None = Form(None), initial_prompt: str | None = Form(None),
         include_audio_base64: bool = Form(False),
+        channel_mode: Literal["separate", "mix"] = Form("separate"),
+        employee_channel: Literal["left", "right"] | None = Form(None),
     ) -> JobAccepted:
         suffix = Path(file.filename or "").suffix.lower()
         if suffix not in ALLOWED_AUDIO_EXTENSIONS:
@@ -136,6 +138,7 @@ def create_app(
             "variant_id": variant_id, "device": device, "vad": vad, "language": language,
             "beam_size": beam_size, "condition_on_previous_text": condition_on_previous_text,
             "initial_prompt": initial_prompt,
+            "channel_mode": channel_mode, "employee_channel": employee_channel,
         }
         options = resolve_options(JobRequest.model_validate({
             "mode": mode, "include_audio_base64": include_audio_base64,

@@ -9,7 +9,8 @@ from typing import Any, Dict, List, Optional, Union
 import numpy as np
 
 from stt.interfaces import TranscriptionResult, TranscriptionSegment
-from .interfaces import BaseAudioLoader
+from .channel_roles import ChannelMode, EmployeeChannel, channels_of, default_employee_channel, label_result, merge_results
+from .interfaces import BaseAudioLoader, BaseChannelAudioLoader
 
 logger = logging.getLogger("Orchestrator.Pipeline")
 
@@ -117,6 +118,8 @@ class CallProcessingPipeline:
         transcriber: Any,
         preprocessor: Optional[Any] = None,
         remap_timestamps: bool = True,
+        channel_mode: ChannelMode = "separate",
+        employee_channel: EmployeeChannel | None = None,
     ) -> None:
         """
         :param audio_loader: Сервис загрузки медиафайлов (BaseAudioLoader).
@@ -129,6 +132,8 @@ class CallProcessingPipeline:
         self.transcriber = transcriber
         self.preprocessor = preprocessor
         self.remap_timestamps = remap_timestamps
+        self.channel_mode = channel_mode
+        self.employee_channel = employee_channel or default_employee_channel()
 
         logger.info(
             "Инициализирован CallProcessingPipeline: loader=%s, preprocessor=%s, transcriber=%s, remap=%s",
@@ -157,9 +162,27 @@ class CallProcessingPipeline:
         :param transcribe_kwargs: Дополнительные параметры транскрибации (язык, beam_size и т.д.).
         :return: Итоговый TranscriptionResult.
         """
-        # 1. Загрузка исходного аудиопотока
         logger.debug("Загрузка аудиозвонка: %s", call_source)
-        audio, sr = self.audio_loader.load(call_source)
+        if not isinstance(self.audio_loader, BaseChannelAudioLoader):
+            audio, sr = self.audio_loader.load(call_source)
+            return label_result(self._run_mono(audio, sr, transcribe_kwargs), "mono", self.employee_channel)
+
+        audio, sr = self.audio_loader.load_channels(call_source)
+        tracks = channels_of(audio)
+        if self.channel_mode == "mix":
+            mono = audio.mean(axis=1)
+            channel = "mono" if len(tracks) == 1 else "mixed"
+            return label_result(self._run_mono(mono, sr, transcribe_kwargs), channel, self.employee_channel)
+        duration = len(tracks[0][1]) / sr
+        results = [
+            label_result(self._run_mono(track, sr, transcribe_kwargs), channel, self.employee_channel)
+            for channel, track in tracks
+        ]
+        return merge_results(results, duration)
+
+    def _run_mono(
+        self, audio: np.ndarray, sr: int, transcribe_kwargs: dict[str, Any],
+    ) -> TranscriptionResult:
         orig_duration = round(float(len(audio) / sr), 3) if len(audio) > 0 else 0.0
 
         # 2. Ветвление: с предобработкой или напрямую

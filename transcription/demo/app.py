@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from audio_http import AudioUploadLimit
+from orchestrator.channel_roles import ChannelAwareTranscriber
 from stt import get_transcriber
 from stt.api import get_stt_service, transcribe_file
 from stt.interfaces import BaseTranscriber, TranscriptionResult
@@ -39,6 +40,13 @@ def get_tone_service() -> BaseTranscriber:
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(AudioUploadLimit)
+
+
+def get_demo_stt_service() -> BaseTranscriber:
+    return ChannelAwareTranscriber(get_stt_service())
+
+
+app.dependency_overrides[get_stt_service] = get_demo_stt_service
 app.add_api_route(
     "/api/transcribe",
     transcribe_file,
@@ -52,7 +60,8 @@ def transcribe_with_tone(file: UploadFile) -> TranscriptionResult:
     try:
         return transcribe_file(
             file=file, language="ru", beam_size=5, vad_filter=False,
-            condition_on_previous_text=False, initial_prompt=None, service=get_tone_service(),
+            condition_on_previous_text=False, initial_prompt=None,
+            service=ChannelAwareTranscriber(get_tone_service()),
         )
     except HTTPException:
         raise
@@ -79,7 +88,7 @@ def transcribe_variant(variant_id: str, file: UploadFile) -> DemoResult:
             result = transcribe_file(
                 file=file, language="ru", beam_size=5, vad_filter=True,
                 condition_on_previous_text=False, initial_prompt=None,
-                service=ConfiguredTranscriber(service, variant),
+                service=ChannelAwareTranscriber(ConfiguredTranscriber(service, variant)),
             )
             return DemoResult(transcript=result, elapsed_s=round(perf_counter() - started, 3))
         except HTTPException:

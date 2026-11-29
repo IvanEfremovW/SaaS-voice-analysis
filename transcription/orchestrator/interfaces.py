@@ -27,6 +27,15 @@ class BaseAudioLoader(ABC):
         pass
 
 
+class BaseChannelAudioLoader(ABC):
+    """Загрузчик PCM с сохранением каналов как (отсчёты, каналы)."""
+
+    @abstractmethod
+    def load_channels(self, call_id_or_path: Union[str, Path]) -> Tuple[np.ndarray, int]:
+        """Возвращает один или два синхронных канала и частоту дискретизации."""
+        ...
+
+
 @runtime_checkable
 class BasePreprocessorProtocol(Protocol):
     """

@@ -5,9 +5,12 @@
 
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import List, Union
+from typing import List, Literal, Union
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+AudioChannel = Literal["left", "right", "mono", "mixed"]
+SpeakerRole = Literal["client", "employee", "unknown"]
 
 
 class TranscriptionWord(BaseModel):
@@ -25,6 +28,8 @@ class TranscriptionUtterance(BaseModel):
     text: str
     start: float
     end: float
+    channel: AudioChannel | None = Field(default=None, exclude_if=lambda value: value is None)
+    role: SpeakerRole | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class TranscriptionSegment(BaseModel):
@@ -40,39 +45,45 @@ class TranscriptionSegment(BaseModel):
     avg_logprob: float = Field(description="Средняя лог-вероятность токенов (метрика уверенности)")
     no_speech_prob: float = Field(description="Вероятность отсутствия речи в данном сегменте")
     words: list[TranscriptionWord] = Field(default_factory=list)
+    channel: AudioChannel | None = Field(default=None, exclude_if=lambda value: value is None)
+    role: SpeakerRole | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def build_utterances(segments: list[TranscriptionSegment]) -> list[TranscriptionUtterance]:
-    # Адаптеры без таймкодов слов по-прежнему могут отдавать текст сегментами.
-    spans = [
-        (part.start, part.end, part.text)
-        for segment in segments
-        for part in (segment.words or [segment])
-        if part.text.strip()
-    ]
-    spans.sort(key=lambda span: span[0])
-
-    utterances: list[TranscriptionUtterance] = []
-    parts: list[str] = []
-    start = end = 0.0
-    for next_start, next_end, text in spans:
-        text = text.strip()
-        gap = next_start - end
-        previous = parts[-1].rstrip('»”\"’)]') if parts else ""
-        sentence_end = previous.endswith(("!", "?", "…")) or (
-            previous.endswith(".") and (text[0].isupper() or gap >= 0.3)
+    # Группируем до склейки: одновременные реплики разных каналов не образуют одну фразу.
+    spans_by_channel: dict[AudioChannel | None, list[tuple[float, float, str, SpeakerRole | None]]] = {}
+    for segment in segments:
+        spans_by_channel.setdefault(segment.channel, []).extend(
+            (part.start, part.end, part.text, segment.role)
+            for part in (segment.words or [segment]) if part.text.strip()
         )
-        if parts and (gap >= 0.8 or sentence_end):
-            utterances.append(TranscriptionUtterance(start=start, end=end, text=" ".join(parts)))
-            parts = []
-        if not parts:
-            start, end = next_start, next_end
-        end = max(end, next_end)
-        parts.append(text)
-
-    if parts:
-        utterances.append(TranscriptionUtterance(start=start, end=end, text=" ".join(parts)))
-    return utterances
+    utterances: list[TranscriptionUtterance] = []
+    for channel, spans in spans_by_channel.items():
+        spans.sort(key=lambda span: span[0])
+        parts: list[str] = []
+        start = end = 0.0
+        role: SpeakerRole | None = None
+        for next_start, next_end, text, next_role in spans:
+            text = text.strip()
+            gap = next_start - end
+            previous = parts[-1].rstrip('»”\"’)]') if parts else ""
+            sentence_end = previous.endswith(("!", "?", "…")) or (
+                previous.endswith(".") and (text[0].isupper() or gap >= 0.3)
+            )
+            if parts and (gap >= 0.8 or sentence_end or role != next_role):
+                utterances.append(TranscriptionUtterance(
+                    start=start, end=end, text=" ".join(parts), channel=channel, role=role,
+                ))
+                parts = []
+            if not parts:
+                start, end, role = next_start, next_end, next_role
+            end = max(end, next_end)
+            parts.append(text)
+        if parts:
+            utterances.append(TranscriptionUtterance(
+                start=start, end=end, text=" ".join(parts), channel=channel, role=role,
+            ))
+    return sorted(utterances, key=lambda item: (item.start, item.channel or ""))
 
 
 class TranscriptionResult(BaseModel):

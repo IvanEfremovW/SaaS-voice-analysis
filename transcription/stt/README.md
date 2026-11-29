@@ -8,8 +8,11 @@
 
 - **Паттерн Strategy / Adapter:** Модуль изолирован за абстрактным интерфейсом `BaseTranscriber`. Текущая реализация `FasterWhisperTranscriber` использует высокоэффективный инференс-движок `CTranslate2`. Архитектура позволяет подключить внешние API (например, Sber SaluteSpeech, GigaChat API) или другие локальные модели без модификации вызывающего кода.
 - **Строгая типизация (Pydantic v2):** Все контракты данных (`TranscriptionResult`, `TranscriptionSegment`, `TranscriberConfig`) валидируются моделями Pydantic v2 с поддержкой сериализации в JSON (`model_dump()`, `model_dump_json()`).
+
 - **Graceful Hardware Fallback:** Проверка доступности GPU осуществляется нативно через `ctranslate2.get_cuda_device_count() > 0` без тяжеловесной зависимости от PyTorch. При запросе CUDA без доступных GPU используется `cpu` с `int8`. Для `cpu` и `auto` на CPU тип `float16` заменяется на `int8`; другие явно заданные типы вычислений сохраняются.
 - **Универсальный вход:** Поддерживается передача как строковых путей (`str`) и объектов `pathlib.Path`, так и массивов `numpy.ndarray` (float32, 16 kHz Mono).
+
+В результате оркестратора `segments` и `utterances` также содержат `channel` (`left`, `right`, `mono`, `mixed`) и `role` (`client`, `employee`, `unknown`). Самостоятельный STT-сервис принимает одну дорожку и не назначает роли; разделение стерео выполняет оркестратор.
 
 ---
 
