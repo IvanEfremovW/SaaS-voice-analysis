@@ -50,6 +50,11 @@ button:disabled {
   cursor: default;
 }
 
+/* A button whose action can't be undone, e.g. deleting a call */
+button.danger:not(:disabled) {
+  color: var(--danger);
+}
+
 select,
 input {
   font: inherit;
@@ -266,6 +271,37 @@ h2.spaced {
 }
 
 /* The checkbox column of the calls list, and the bar that changes the chosen calls */
+/* "← Назад · Страница 2 из 7 · всего 312 · Вперёд →" under a list */
+.pager {
+  margin-top: 12px;
+}
+
+/* A page title with an action at the right */
+.title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* A link that looks like a button */
+a.button {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sidebar);
+  color: inherit;
+  text-decoration: none;
+}
+
+a.button:hover {
+  background: #eaeef2;
+}
+
+input.score {
+  width: 64px;
+}
+
 th.pick,
 td.pick {
   width: 24px;
@@ -318,15 +354,38 @@ textarea {
   background: var(--sidebar);
 }
 
+/* "00:12  [Клиент]  text": a long phrase wraps under its own text, not under the time */
 .transcript p {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   margin: 4px 0;
 }
 
 .transcript .time {
-  display: inline-block;
-  width: 48px;
+  flex: none;
+  width: 40px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+.transcript .speaker {
+  flex: none;
+  width: 76px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.transcript .speaker.client {
+  background: #fff1e5;
+  color: #953800;
+}
+
+.transcript .speaker.employee {
+  background: #ddf4ff;
+  color: #0550ae;
 }
 
 .summary {

@@ -61,6 +61,16 @@ export async function readJson<T>(req: IncomingMessage): Promise<T> {
   }
 }
 
+/**
+ * The page a list route asks for (?offset=&limit=), passed on to data_provider as it is; data_provider checks it.
+ * Undefined when neither is given.
+ */
+export function readPage(url: URL): { offset?: string; limit?: string } | undefined {
+  const offset = url.searchParams.get('offset') ?? undefined;
+  const limit = url.searchParams.get('limit') ?? undefined;
+  return offset === undefined && limit === undefined ? undefined : { ...(offset && { offset }), ...(limit && { limit }) };
+}
+
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(body));

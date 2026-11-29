@@ -16,6 +16,12 @@ export type User = {
   role: UserRole;
 };
 
+/** A user on the Users page, with the number of their calls. */
+export type UserListItem = User & { callCount: number };
+
+/** One page of users, and how many there are in all. */
+export type UserPage = { users: UserListItem[]; total: number };
+
 export type CreateUserInput = {
   name?: string;
   email?: string;

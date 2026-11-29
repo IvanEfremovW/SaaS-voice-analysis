@@ -49,10 +49,12 @@ describe('user routes', () => {
     assert.equal(res.status, 400);
   });
 
-  it('GET /users lists users', async () => {
-    mock.method(userService, 'list', async () => [user]);
+  it('GET /users lists users, all or one page', async () => {
+    const list = mock.method(userService, 'list', async () => ({ users: [{ ...user, callCount: 2 }], total: 7 }));
     const res = await fetch(`${base}/users`);
-    assert.deepEqual((await res.json()).users, [user]);
+    assert.deepEqual(await res.json(), { users: [{ ...user, callCount: 2 }], total: 7 });
+    await fetch(`${base}/users?offset=50&limit=50`);
+    assert.deepEqual(list.mock.calls.map((call) => call.arguments[0]), [{}, { offset: 50, limit: 50 }]);
   });
 
   it('GET /users/:id answers with the status of a UserError', async () => {

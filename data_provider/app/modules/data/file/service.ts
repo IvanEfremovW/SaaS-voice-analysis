@@ -3,11 +3,17 @@ import { config } from '#app/config.ts';
 import { database } from '#app/infrastructure/database.ts';
 import { s3Storage } from '#app/infrastructure/s3.ts';
 import type { S3Storage } from '#app/infrastructure/s3.ts';
-import { FILE_TYPES, FileError } from './entity.ts';
+import { FILE_TYPES, FileError, tooLargeMessage } from './entity.ts';
 import type { File, FileContent, FileType, UploadFileInput } from './entity.ts';
 import { FileRepository } from './repository.ts';
 import type { StoredFile } from './types.ts';
 import { detectFormat } from './validation.ts';
+
+// Why a file of each type is refused when its content isn't what the type needs.
+const FORMAT_NEEDED: Record<FileType, string> = {
+  call_recording: 'Запись должна быть в формате WAV, MP3, OGG, FLAC или M4A',
+  transcription: 'Транскрибация должна быть JSON',
+};
 
 export class FileService {
   #files: FileRepository;
@@ -25,14 +31,14 @@ export class FileService {
     if (typeof name !== 'string' || !name.trim()) throw new FileError(400, 'Поле "name" должно быть непустой строкой');
     if (!FILE_TYPES.includes(type)) throw new FileError(400, `Поле "type" должно быть одним из: ${FILE_TYPES.join(', ')}`);
     if (data.length === 0) throw new FileError(400, 'Файл пустой');
-    if (data.length > this.#maxSizeBytes) throw new FileError(413, `Файл больше ${this.#maxSizeBytes} байт`);
+    if (data.length > this.#maxSizeBytes) throw new FileError(413, tooLargeMessage(this.#maxSizeBytes));
 
     const format = detectFormat(type, data);
-    if (!format) throw new FileError(400, `Неподдерживаемый формат для файла типа ${type}`);
+    if (!format) throw new FileError(400, FORMAT_NEEDED[type]);
 
     const checksum = createHash('sha256').update(data).digest('hex');
     const duplicate = await this.#files.findByChecksum(checksum);
-    if (duplicate) throw new FileError(409, `Такой файл уже сохранён как ${duplicate.id}`);
+    if (duplicate) throw new FileError(409, `Этот файл уже загружен (файл ${duplicate.id})`);
 
     const id = randomUUID();
     const month = new Date().toISOString().slice(0, 7).replace('-', '/');

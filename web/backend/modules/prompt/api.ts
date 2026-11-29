@@ -1,4 +1,4 @@
-// GET    /api/prompts                              -> { prompts }
+// GET    /api/prompts?offset=&limit=               -> { prompts, total }  (all without offset/limit)
 // POST   /api/prompts              { name, text? }  -> 201 { prompt }  (the first prompt becomes the default)
 // GET    /api/prompts/:id                          -> { prompt }
 // PATCH  /api/prompts/:id          { name?, text?, isDefault? } -> { prompt }
@@ -10,7 +10,7 @@
 // The system admin only (403 for others).
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleRoutes, readJson, sendJson } from '#backend/infrastructure/http.ts';
+import { handleRoutes, readJson, readPage, sendJson } from '#backend/infrastructure/http.ts';
 import type { Route } from '#backend/infrastructure/http.ts';
 import { authService } from '#backend/modules/auth/service.ts';
 import { promptService } from './service.ts';
@@ -19,7 +19,7 @@ const routes: Route[] = [
   {
     method: 'GET',
     pattern: /^\/api\/prompts$/,
-    handler: async (req, res) => sendJson(res, 200, { prompts: await promptService.list(await authService.current(req)) }),
+    handler: async (req, res, url) => sendJson(res, 200, await promptService.list(await authService.current(req), readPage(url))),
   },
   {
     method: 'POST',

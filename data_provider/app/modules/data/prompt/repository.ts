@@ -1,7 +1,8 @@
 import type { DatabaseClient } from '#app/infrastructure/database.ts';
 import type { Prisma, PromptCategory as CategoryRow } from '#app/generated/prisma/client.ts';
 import { PromptError } from './entity.ts';
-import type { Prompt, PromptCategory } from './entity.ts';
+import type { Page } from '#app/infrastructure/page.ts';
+import type { Prompt, PromptCategory, PromptPage } from './entity.ts';
 import type { CategoryFields, NewPrompt, PromptChange } from './types.ts';
 
 // Categories are listed in the order they were added (see create() for the ones added with the prompt).
@@ -44,9 +45,16 @@ export class PromptRepository {
   }
 
   /** By name. */
-  async list(): Promise<Prompt[]> {
-    const rows = await this.#db.prompt.findMany({ orderBy: { name: 'asc' }, include });
-    return rows.map(toPrompt);
+  async list(page?: Page): Promise<PromptPage> {
+    const [total, rows] = await Promise.all([
+      this.#db.prompt.count(),
+      this.#db.prompt.findMany({
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        include,
+        ...(page && { skip: page.offset, take: page.limit }),
+      }),
+    ]);
+    return { prompts: rows.map(toPrompt), total };
   }
 
   /** Null if there is no such prompt. */

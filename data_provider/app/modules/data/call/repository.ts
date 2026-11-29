@@ -1,7 +1,8 @@
 import type { DatabaseClient } from '#app/infrastructure/database.ts';
 import type { Prisma } from '#app/generated/prisma/client.ts';
 import { CallError } from './entity.ts';
-import type { Call, CallFilter, CallMetadata } from './entity.ts';
+import type { Page } from '#app/infrastructure/page.ts';
+import type { AssignReviewerInput, Call, CallFilter, CallMetadata, CallPage, CallSort, UpdateCallInput } from './entity.ts';
 
 const include = { status: true, analysis: { select: { rating: true } } } as const;
 
@@ -40,26 +41,53 @@ export class CallRepository {
     return row && toCall(row);
   }
 
-  async list(filter: CallFilter): Promise<Call[]> {
-    const rows = await this.#db.call.findMany({
-      where: {
-        ...(filter.userId && { user_id: filter.userId }),
-        ...(filter.status && { status: { value: filter.status } }),
-        ...((filter.from || filter.to) && {
-          started_at: {
-            ...(filter.from && { gte: new Date(filter.from) }),
-            ...(filter.to && { lt: new Date(filter.to) }),
-          },
-        }),
-      },
-      orderBy: { started_at: 'desc' },
-      include,
-    });
-    return rows.map(toCall);
+  /**
+   * One page of the calls that match, sorted in the database, and how many match in all. Calls without a rating
+   * or score come last whichever the order; ties go newest first, then by id, so pages never overlap.
+   */
+  async list(filter: CallFilter & Page): Promise<CallPage> {
+    const where = toWhere(filter);
+    const order = filter.order ?? 'desc';
+    const { offset, limit } = filter;
+    const tie: Prisma.CallOrderByWithRelationInput[] = [{ started_at: 'desc' }, { id: 'asc' }];
+
+    // A rating lives in the analysis table, where the database can't put a missing one last; so the rated calls
+    // come first and the unrated ones after them, and the page is cut from both as from one list.
+    if (filter.sort === 'rating') {
+      const rated = { ...where, analysis: { isNot: null } };
+      const [total, ratedTotal] = await Promise.all([this.#db.call.count({ where }), this.#db.call.count({ where: rated })]);
+      const first =
+        offset < ratedTotal
+          ? await this.#db.call.findMany({
+              where: rated,
+              orderBy: [{ analysis: { rating: order } }, ...tie],
+              skip: offset,
+              take: limit,
+              include,
+            })
+          : [];
+      const rest =
+        first.length < limit
+          ? await this.#db.call.findMany({
+              where: { ...where, analysis: { is: null } },
+              orderBy: tie,
+              skip: Math.max(0, offset - ratedTotal),
+              take: limit - first.length,
+              include,
+            })
+          : [];
+      return { calls: [...first, ...rest].map(toCall), total };
+    }
+
+    const [total, rows] = await Promise.all([
+      this.#db.call.count({ where }),
+      this.#db.call.findMany({ where, orderBy: [...toOrder(filter.sort, order), ...tie], skip: offset, take: limit, include }),
+    ]);
+    return { calls: rows.map(toCall), total };
   }
 
   /** Null if there is no such call. */
-  async update(id: string, metadata: Partial<CallMetadata>, fileId?: string): Promise<Call | null> {
+  async update(id: string, metadata: UpdateCallInput, fileId?: string): Promise<Call | null> {
     try {
       const row = await this.#db.call.update({
         where: { id },
@@ -77,6 +105,23 @@ export class CallRepository {
     }
   }
 
+  /** One write for all the calls; how many changed. Unknown ids, and calls with another reviewer, are skipped. */
+  async assignReviewer({ ids, reviewerId, onlyIfReviewerIn }: AssignReviewerInput): Promise<number> {
+    try {
+      const { count } = await this.#db.call.updateMany({
+        where: {
+          id: { in: ids },
+          ...(onlyIfReviewerIn && { OR: onlyIfReviewerIn.map((id) => ({ reviewer_id: id })) }),
+        },
+        data: { reviewer_id: reviewerId },
+      });
+      return count;
+    } catch (err) {
+      if (errorCode(err) === 'P2003') throw new CallError(400, `Пользователя ${reviewerId} нет`);
+      throw err;
+    }
+  }
+
   /** Deletes the call and its status. False if there is no such call. */
   async delete(id: string): Promise<boolean> {
     try {
@@ -90,8 +135,44 @@ export class CallRepository {
   }
 }
 
-function toColumns(metadata: Partial<CallMetadata>) {
+function toWhere(filter: CallFilter): Prisma.CallWhereInput {
   return {
+    ...(filter.userId && { user_id: filter.userId }),
+    ...(filter.reviewerId && { reviewer_id: filter.reviewerId === 'none' ? null : filter.reviewerId }),
+    ...(filter.status && { status: { value: filter.status } }),
+    ...(filter.direction && { direction: filter.direction }),
+    ...((filter.from || filter.to) && {
+      started_at: {
+        ...(filter.from && { gte: new Date(filter.from) }),
+        ...(filter.to && { lt: new Date(filter.to) }),
+      },
+    }),
+  };
+}
+
+/** The sort as columns (the rating has its own way, in list). */
+function toOrder(sort: CallSort | undefined, order: 'asc' | 'desc'): Prisma.CallOrderByWithRelationInput[] {
+  switch (sort) {
+    case 'userName':
+      return [{ user: { name: order } }];
+    case 'clientPhone':
+      return [{ client_phone: order }];
+    case 'durationSec':
+      return [{ duration_sec: order }];
+    case 'reviewScore':
+      return [{ review_score: { sort: order, nulls: 'last' } }];
+    case 'startedAt':
+    case undefined:
+      return [{ started_at: order }];
+    default:
+      return [];
+  }
+}
+
+function toColumns(metadata: UpdateCallInput) {
+  return {
+    ...(metadata.reviewScore !== undefined && { review_score: metadata.reviewScore }),
+    ...(metadata.description !== undefined && { description: metadata.description }),
     ...(metadata.clientPhone !== undefined && { client_phone: metadata.clientPhone }),
     ...(metadata.direction !== undefined && { direction: metadata.direction }),
     ...(metadata.startedAt !== undefined && { started_at: new Date(metadata.startedAt) }),
@@ -116,6 +197,9 @@ function toCall(row: CallRow): Call {
       createdAt: row.status.created_at.toISOString(),
       updatedAt: row.status.updated_at.toISOString(),
     },
+    reviewerId: row.reviewer_id,
+    reviewScore: row.review_score,
+    description: row.description,
     rating: row.analysis?.rating ?? null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),

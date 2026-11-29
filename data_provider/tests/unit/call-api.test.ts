@@ -33,7 +33,7 @@ describe('call routes', () => {
       clientPhone: '+79001234567',
       direction: 'INCOMING',
       startedAt: '2026-11-01T09:00:00+03:00',
-      durationSec: '95',
+      durationSec: '95', // ignored: the length is read from the recording
       name: 'call.wav',
     });
     const res = await fetch(`${base}/calls?${query}`, { method: 'POST', body: Buffer.from('RIFF') });
@@ -42,7 +42,7 @@ describe('call routes', () => {
     const input = create.mock.calls[0]?.arguments[0];
     assert.equal(input?.clientPhone, '+79001234567');
     assert.equal(input?.startedAt, '2026-11-01T09:00:00+03:00');
-    assert.equal(input?.durationSec, 95);
+    assert.equal('durationSec' in (input ?? {}), false);
     assert.equal(input?.recording.name, 'call.wav');
     assert.equal(input?.recording.data.toString(), 'RIFF');
   });
@@ -80,10 +80,10 @@ describe('call routes', () => {
     const update = mock.method(callService, 'update', async () => call);
     const updateStatus = mock.method(callService, 'updateStatus', async () => ({}) as never);
 
-    await fetch(`${base}/calls/c1`, { method: 'PATCH', body: JSON.stringify({ durationSec: 100 }) });
+    await fetch(`${base}/calls/c1`, { method: 'PATCH', body: JSON.stringify({ description: 'Заметка' }) });
     await fetch(`${base}/calls/c1/status`, { method: 'PATCH', body: JSON.stringify({ value: 'REVIEWED', reviewerId: 'admin1' }) });
 
-    assert.deepEqual(update.mock.calls[0]?.arguments, ['c1', { durationSec: 100 }]);
+    assert.deepEqual(update.mock.calls[0]?.arguments, ['c1', { description: 'Заметка' }]);
     assert.deepEqual(updateStatus.mock.calls[0]?.arguments, ['c1', { value: 'REVIEWED', reviewerId: 'admin1' }]);
   });
 

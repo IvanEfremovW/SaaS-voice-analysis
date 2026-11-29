@@ -17,6 +17,12 @@ export type User = {
   updatedAt: string;
 };
 
+/** A user in the list, with the number of their calls (as the employee who had them). */
+export type UserListItem = User & { callCount: number };
+
+/** One page of users (or all of them), with the number of all users. */
+export type UserPage = { users: UserListItem[]; total: number };
+
 export type CreateUserInput = {
   name: string;
   email: string;

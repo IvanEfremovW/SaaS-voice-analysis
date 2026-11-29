@@ -1,12 +1,23 @@
-// POST   /calls?userId=&clientPhone=&direction=&startedAt=&durationSec=&name=   body: the recording -> 201 { call }
-// GET    /calls?userId=&status=&from=&to=                    -> { calls }  (newest first; each with its rating)
+// POST   /calls?userId=&clientPhone=&direction=&startedAt=&name=   body: the recording -> 201 { call }
+//        durationSec is read from the recording (400 if it can't be: a damaged or cut-off file)
+// GET    /calls?userId=&reviewerId=&status=&direction=&from=&to=&sort=&order=&offset=&limit=
+//        -> { calls, total }  (one page, newest first by default; each call with its rating)
+//        reviewerId: calls taken by this user to review, or "none" for the ones nobody has taken
+//        sort: startedAt, userName, clientPhone, durationSec, rating, reviewScore (no rating/score: last)
+//        offset/limit: the page, 0 and 50 if not given, limit at most 200; total counts all that match
 // GET    /calls/:id                                          -> { call }
-// PATCH  /calls/:id   { userId?, clientPhone?, direction?, startedAt?, durationSec? } -> { call }
+// PATCH  /calls/:id   { userId?, clientPhone?, direction?, startedAt?, reviewScore?, description? } -> { call }
+//        reviewScore: the admins' own score, 0 to 10, or null to clear it
+//        description: the admins' note, up to 5000 characters, or null (or "") to clear it
 // GET    /calls/:id/recording                                -> the recording
-// PUT    /calls/:id/recording?name=   body: the new recording -> { call }  (transcription and analysis removed)
+// PUT    /calls/:id/recording?name=   body: the new recording -> { call }  (its length read again; transcription
+//        and analysis removed)
 // PATCH  /calls/:id/status   { value, reviewerId? }          -> { status }
 // PATCH  /calls/status   { ids, value, reviewerId? }         -> { updated }  (one write for up to 1000 calls)
-// DELETE /calls/:id                                          -> 204 (with everything that belongs to it)
+// PATCH  /calls/reviewer { ids, reviewerId, onlyIfReviewerIn? } -> { updated }  (who takes the calls to review;
+//        with onlyIfReviewerIn only calls whose reviewer is one of these change, e.g. [null, me]: free or mine)
+// DELETE /calls/:id                                          -> 204 (with everything that belongs to it;
+//        409 while a transcription or analysis of it is queued or running)
 //
 // status: UNREVIEWED (a new call) or REVIEWED, with reviewerId of the admin who checked it.
 // rating: the analysis's share of the possible score, from 0 to 1; null while the call has no analysis.
@@ -15,9 +26,9 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { config } from '#app/config.ts';
-import { FileError } from '#app/modules/data/file/entity.ts';
+import { readPage } from '#app/infrastructure/page.ts';
+import { FileError, tooLargeMessage } from '#app/modules/data/file/entity.ts';
 import { StatusError } from '#app/modules/data/status/entity.ts';
-import type { CallStatus } from '#app/modules/data/status/entity.ts';
 import { TranscriptionError } from '#app/modules/data/transcription/entity.ts';
 import { CallError } from './entity.ts';
 import type { CallDirection, CallFilter } from './entity.ts';
@@ -40,7 +51,6 @@ const routes: Route[] = [
         clientPhone: q.get('clientPhone') ?? '',
         direction: q.get('direction') as CallDirection,
         startedAt: q.get('startedAt') ?? '',
-        durationSec: Number(q.get('durationSec') ?? NaN),
         recording: { name: q.get('name') ?? '', data: await readBody(req) },
       });
       sendJson(res, 201, { call });
@@ -50,14 +60,12 @@ const routes: Route[] = [
     method: 'GET',
     pattern: /^\/calls$/,
     handler: async (_, res, url) => {
-      const filter: CallFilter = {};
-      for (const key of ['userId', 'from', 'to'] as const) {
+      const filter: Record<string, unknown> = readPage(url);
+      for (const key of ['userId', 'reviewerId', 'status', 'direction', 'from', 'to', 'sort', 'order'] as const) {
         const value = url.searchParams.get(key);
         if (value) filter[key] = value;
       }
-      const status = url.searchParams.get('status');
-      if (status) filter.status = status as CallStatus;
-      sendJson(res, 200, { calls: await callService.list(filter) });
+      sendJson(res, 200, await callService.list(filter as CallFilter));
     },
   },
   {
@@ -65,7 +73,12 @@ const routes: Route[] = [
     pattern: /^\/calls\/([^/]+)$/,
     handler: async (_, res, __, id) => sendJson(res, 200, { call: await callService.get(id) }),
   },
-  // Before PATCH /calls/:id, which "/calls/status" would match too.
+  // Before PATCH /calls/:id, which "/calls/status" and "/calls/reviewer" would match too.
+  {
+    method: 'PATCH',
+    pattern: /^\/calls\/reviewer$/,
+    handler: async (req, res) => sendJson(res, 200, { updated: await callService.assignReviewer(await readJson(req)) }),
+  },
   {
     method: 'PATCH',
     pattern: /^\/calls\/status$/,
@@ -140,7 +153,7 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > config.maxFileSizeBytes) throw new FileError(413, `Файл больше ${config.maxFileSizeBytes} байт`);
+    if (size > config.maxFileSizeBytes) throw new FileError(413, tooLargeMessage(config.maxFileSizeBytes));
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks);

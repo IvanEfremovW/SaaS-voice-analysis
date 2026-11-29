@@ -3,7 +3,7 @@ import { HttpError } from '#backend/infrastructure/http.ts';
 import type { User } from '#backend/modules/user/entity.ts';
 import { checkSystemAdmin } from '#backend/modules/user/roles.ts';
 import { PromptClient } from './client.ts';
-import type { CategoryInput, Prompt, PromptCategory, PromptInput } from './entity.ts';
+import type { CategoryInput, Prompt, PromptCategory, PromptInput, PromptPage } from './entity.ts';
 import type { ProviderCategory, ProviderPrompt } from './types.ts';
 
 /** Prompts are seen and changed only by the system admin. data_provider checks the values and the rules (names, default). */
@@ -14,9 +14,11 @@ export class PromptService {
     this.#client = client;
   }
 
-  async list(by: User): Promise<Prompt[]> {
+  /** All prompts, or one page of them. */
+  async list(by: User, page?: { offset?: string; limit?: string }): Promise<PromptPage> {
     checkAdmin(by);
-    return (await this.#client.list()).map(toPrompt);
+    const { prompts, total } = await this.#client.list(page);
+    return { prompts: prompts.map(toPrompt), total };
   }
 
   async get(by: User, id: string): Promise<Prompt> {

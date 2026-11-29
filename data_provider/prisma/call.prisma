@@ -5,8 +5,18 @@ enum CallDirection {
 
 model Call {
   id            String         @id @default(uuid())
+  /// The employee who had the call
   user_id       String
-  user          User           @relation(fields: [user_id], references: [id])
+  user          User           @relation("CallEmployee", fields: [user_id], references: [id])
+  /// Who has taken the call to review (an admin). Not the one who marked it REVIEWED: that is status.reviewer_id.
+  /// Null while nobody has, and again if that user is deleted.
+  reviewer_id   String?
+  reviewer      User?          @relation("CallReviewer", fields: [reviewer_id], references: [id], onDelete: SetNull)
+  /// The admins' own score of the call, a whole number from 0 to 10 (the model's is analysis.rating).
+  /// Optional: many calls are kept only for history and never get one.
+  review_score  Int?
+  /// The admins' note about the call; optional
+  description   String?
   client_phone  String
   direction     CallDirection
   started_at    DateTime
@@ -22,6 +32,7 @@ model Call {
   updated_at    DateTime       @updatedAt
 
   @@index([user_id])
+  @@index([reviewer_id])
   @@index([started_at])
   @@map("call")
 }

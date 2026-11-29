@@ -106,3 +106,16 @@ def test_transcript_lines_carry_the_time_of_each_phrase():
     }
     assert format_transcript(document) == "[00:00] Здравствуйте.\n[01:15] Цена — 9900 рублей."
     assert format_transcript({"text": " Только текст ", "utterances": []}) == "Только текст"
+
+
+def test_transcript_lines_name_the_speaker_when_it_is_known():
+    document = {
+        "utterances": [
+            {"text": "Компания «Окна Плюс».", "start": 0.5, "end": 2, "channel": "right", "role": "employee"},
+            {"text": "Хочу заказать замер.", "start": 2.4, "end": 4, "channel": "left", "role": "client"},
+            {"text": "Алло?", "start": 5, "end": 6, "channel": "mono", "role": "unknown"},
+        ],
+    }
+    assert format_transcript(document) == (
+        "[00:00] Сотрудник: Компания «Окна Плюс».\n[00:02] Клиент: Хочу заказать замер.\n[00:05] Алло?"
+    )

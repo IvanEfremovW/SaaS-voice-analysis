@@ -1,11 +1,13 @@
 // GET    /api/me                                        -> { user }  (the logged-in user)
-// GET    /api/users                                     -> { users }
+// GET    /api/users                                     -> { users }  (all of them, e.g. for a select)
+// GET    /api/users?offset=&limit=                      -> { users, total }  (one page with each one's callCount;
+//                                                          system admin only)
 // POST   /api/users   { name, email, role, password }   -> 201 { user }  (system admin only; role USER or ADMIN)
 // PUT    /api/users/:id/password   { password }         -> 204  (system admin only; ends the user's sessions)
 // DELETE /api/users/:id                                 -> 204  (system admin only; 409 if the user still has calls)
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { handleRoutes, readJson, sendJson } from '#backend/infrastructure/http.ts';
+import { handleRoutes, readJson, readPage, sendJson } from '#backend/infrastructure/http.ts';
 import type { Route } from '#backend/infrastructure/http.ts';
 import { authService } from '#backend/modules/auth/service.ts';
 import { userService } from './service.ts';
@@ -19,7 +21,11 @@ const routes: Route[] = [
   {
     method: 'GET',
     pattern: /^\/api\/users$/,
-    handler: async (_, res) => sendJson(res, 200, { users: await userService.list() }),
+    handler: async (req, res, url) => {
+      const page = readPage(url);
+      if (!page) return sendJson(res, 200, { users: await userService.list() });
+      sendJson(res, 200, await userService.page(await authService.current(req), page));
+    },
   },
   {
     method: 'POST',

@@ -13,7 +13,9 @@ model User {
   role          UserRole @default(USER)
   /// scrypt hash of the password (app/modules/data/user/password.ts), never the password itself
   password_hash String
-  calls         Call[]
+  calls         Call[]   @relation("CallEmployee")
+  // Relation-only field (no column): the calls this user has taken to review.
+  callsToReview Call[]   @relation("CallReviewer")
   // Relation-only field (no column): the call statuses this user marked REVIEWED.
   reviews       Status[]
   sessions      Session[]

@@ -1,4 +1,5 @@
 import { database } from '#app/infrastructure/database.ts';
+import { audioDuration } from '#app/modules/data/file/duration.ts';
 import type { FileContent } from '#app/modules/data/file/entity.ts';
 import { fileService } from '#app/modules/data/file/service.ts';
 import type { FileService } from '#app/modules/data/file/service.ts';
@@ -6,34 +7,58 @@ import { CALL_STATUSES } from '#app/modules/data/status/entity.ts';
 import type { Status, UpdateStatusInput } from '#app/modules/data/status/entity.ts';
 import { statusService } from '#app/modules/data/status/service.ts';
 import type { StatusService } from '#app/modules/data/status/service.ts';
+import { TaskRepository } from '#app/modules/data/task/repository.ts';
 import { transcriptionService } from '#app/modules/data/transcription/service.ts';
 import type { TranscriptionService } from '#app/modules/data/transcription/service.ts';
-import { CALL_DIRECTIONS, CallError } from './entity.ts';
-import type { Call, CallFilter, CallMetadata, CreateCallInput, Recording, UpdateCallInput } from './entity.ts';
+import { checkPage } from '#app/infrastructure/page.ts';
+import { CALL_DIRECTIONS, CALL_SORTS, CallError } from './entity.ts';
+import type {
+  AssignReviewerInput,
+  Call,
+  CallFilter,
+  CallMetadata,
+  CallPage,
+  CreateCallInput,
+  Recording,
+  UpdateCallInput,
+} from './entity.ts';
 import { CallRepository } from './repository.ts';
 
 // Most calls whose status one request changes.
 const MAX_BATCH = 1000;
+const MAX_DESCRIPTION = 5000;
 
 export class CallService {
   #calls: CallRepository;
   #files: FileService;
   #statuses: StatusService;
   #transcriptions: TranscriptionService;
+  // Not the task service: it uses this service, so it would be a cycle.
+  #tasks: Pick<TaskRepository, 'findUnfinished'>;
 
-  constructor(calls: CallRepository, files: FileService, statuses: StatusService, transcriptions: TranscriptionService) {
+  constructor(
+    calls: CallRepository,
+    files: FileService,
+    statuses: StatusService,
+    transcriptions: TranscriptionService,
+    tasks: Pick<TaskRepository, 'findUnfinished'>,
+  ) {
     this.#calls = calls;
     this.#files = files;
     this.#statuses = statuses;
     this.#transcriptions = transcriptions;
+    this.#tasks = tasks;
   }
 
-  /** Uploads the recording (with the file module's validation), then saves the call as UNREVIEWED. */
+  /**
+   * Uploads the recording (with the file module's validation), then saves the call as UNREVIEWED.
+   * Its length is read from the recording.
+   */
   async create({ recording, ...metadata }: CreateCallInput): Promise<Call> {
-    const checked = validate(metadata, true) as CallMetadata;
+    const checked = validate(metadata, true) as Omit<CallMetadata, 'durationSec'>;
     const file = await this.#uploadRecording(recording);
     try {
-      return await this.#calls.create(checked, file.id);
+      return await this.#calls.create({ ...checked, durationSec: lengthOf(recording) }, file.id);
     } catch (err) {
       await this.#files.delete(file.id).catch(() => {});
       throw err;
@@ -44,16 +69,32 @@ export class CallService {
     return (await this.#calls.findById(id)) ?? notFound(id);
   }
 
-  async list(filter: CallFilter = {}): Promise<Call[]> {
+  /** One page of the calls that match (50 if no limit is given), and how many match in all. */
+  async list(filter: CallFilter = {}): Promise<CallPage> {
+    const page = checkPage(filter, (message) => {
+      throw new CallError(400, message);
+    });
+    if (filter.direction !== undefined && !CALL_DIRECTIONS.includes(filter.direction)) {
+      throw new CallError(400, `Поле "direction" должно быть одним из: ${CALL_DIRECTIONS.join(', ')}`);
+    }
+    if (filter.sort !== undefined && !CALL_SORTS.includes(filter.sort)) {
+      throw new CallError(400, `Поле "sort" должно быть одним из: ${CALL_SORTS.join(', ')}`);
+    }
+    if (filter.order !== undefined && filter.order !== 'asc' && filter.order !== 'desc') {
+      throw new CallError(400, 'Поле "order" должно быть asc или desc');
+    }
     if (filter.status !== undefined && !CALL_STATUSES.includes(filter.status)) {
       throw new CallError(400, `Поле "status" должно быть одним из: ${CALL_STATUSES.join(', ')}`);
+    }
+    if (filter.reviewerId !== undefined && (typeof filter.reviewerId !== 'string' || !filter.reviewerId)) {
+      throw new CallError(400, 'Поле "reviewerId" должно быть id пользователя или none');
     }
     for (const key of ['from', 'to'] as const) {
       if (filter[key] !== undefined && Number.isNaN(Date.parse(filter[key]))) {
         throw new CallError(400, `Поле "${key}" должно быть датой ISO-8601`);
       }
     }
-    return this.#calls.list(filter);
+    return this.#calls.list({ ...filter, ...page });
   }
 
   async update(id: string, input: UpdateCallInput): Promise<Call> {
@@ -72,7 +113,7 @@ export class CallService {
     const call = await this.get(id);
     const file = await this.#uploadRecording(recording);
     try {
-      await this.#calls.update(id, {}, file.id);
+      await this.#calls.update(id, { durationSec: lengthOf(recording) }, file.id);
     } catch (err) {
       await this.#files.delete(file.id).catch(() => {});
       throw err;
@@ -86,19 +127,41 @@ export class CallService {
     return this.#statuses.update((await this.get(id)).status.id, input);
   }
 
+  /** One reviewer (or none) for many calls, in one write; gives how many calls were changed. */
+  async assignReviewer(input: AssignReviewerInput): Promise<number> {
+    if (typeof input !== 'object' || input === null) throw new CallError(400, 'Тело запроса должно быть JSON-объектом');
+    const { ids, reviewerId, onlyIfReviewerIn } = input;
+    checkIds(ids);
+    if (reviewerId !== null && (typeof reviewerId !== 'string' || !reviewerId)) {
+      throw new CallError(400, 'Поле "reviewerId" должно быть id пользователя или null');
+    }
+    const reviewerOrNobody = (id: unknown) => id === null || (typeof id === 'string' && id !== '');
+    if (onlyIfReviewerIn !== undefined && (!Array.isArray(onlyIfReviewerIn) || !onlyIfReviewerIn.every(reviewerOrNobody))) {
+      throw new CallError(400, 'Поле "onlyIfReviewerIn" должно быть списком id пользователей и null');
+    }
+    return this.#calls.assignReviewer({
+      ids: [...new Set(ids)],
+      reviewerId,
+      ...(onlyIfReviewerIn !== undefined && { onlyIfReviewerIn }),
+    });
+  }
+
   /** One status for many calls, in one write; unknown ids are skipped. Gives how many calls were changed. */
   async updateStatuses(input: UpdateStatusInput & { ids: string[] }): Promise<number> {
     if (typeof input !== 'object' || input === null) throw new CallError(400, 'Тело запроса должно быть JSON-объектом');
     const { ids, ...status } = input;
-    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_BATCH || !ids.every((id) => typeof id === 'string' && id)) {
-      throw new CallError(400, `Поле "ids" должно быть списком от 1 до ${MAX_BATCH} id звонков`);
-    }
+    checkIds(ids);
     return this.#statuses.updateForCalls([...new Set(ids)], status);
   }
 
   /** Deletes the call with everything that belongs to it: transcription, analysis, tasks, status and recording. */
+  /** With its recording, transcription, analysis and tasks; not while a worker is processing it. */
   async delete(id: string): Promise<void> {
     const call = await this.get(id);
+    // The worker would fail to save its result, and the call would vanish under it.
+    if (await this.#tasks.findUnfinished(id)) {
+      throw new CallError(409, 'Звонок нельзя удалить, пока идёт его транскрибация или анализ');
+    }
     await this.#deleteTranscription(id);
     if (!(await this.#calls.delete(id))) notFound(id);
     await this.#files.delete(call.fileId).catch((err) => console.error(`Запись ${call.fileId} не удалена:`, err));
@@ -113,6 +176,19 @@ export class CallService {
     for (const transcription of await this.#transcriptions.list(callId)) {
       await this.#transcriptions.delete(transcription.id);
     }
+  }
+}
+
+/** Whole seconds of the recording, read from the file; the file module has already checked its format. */
+function lengthOf({ data }: Recording): number {
+  const seconds = audioDuration(data);
+  if (seconds === null) throw new CallError(400, 'Не удалось определить длительность записи: файл повреждён или обрезан');
+  return Math.round(seconds);
+}
+
+function checkIds(ids: unknown): asserts ids is string[] {
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_BATCH || !ids.every((id) => typeof id === 'string' && id)) {
+    throw new CallError(400, `Поле "ids" должно быть списком от 1 до ${MAX_BATCH} id звонков`);
   }
 }
 
@@ -144,11 +220,24 @@ function validate(input: UpdateCallInput, isCreate: boolean): UpdateCallInput {
     }
     result.startedAt = input.startedAt;
   }
-  if (required('durationSec')) {
-    if (!Number.isInteger(input.durationSec) || (input.durationSec as number) < 0) {
-      throw new CallError(400, 'Поле "durationSec" должно быть целым числом секунд');
+  if (!isCreate && input.reviewScore !== undefined) {
+    const score = input.reviewScore;
+    if (score !== null && (!Number.isInteger(score) || score < 0 || score > 10)) {
+      throw new CallError(400, 'Поле "reviewScore" должно быть целым числом от 0 до 10 или null');
     }
-    result.durationSec = input.durationSec as number;
+    result.reviewScore = score;
+  }
+  if (!isCreate && input.description !== undefined) {
+    const { description } = input;
+    if (description !== null && typeof description !== 'string') {
+      throw new CallError(400, 'Поле "description" должно быть строкой или null');
+    }
+    // An empty description is none.
+    const text = description?.trim() || null;
+    if (text !== null && text.length > MAX_DESCRIPTION) {
+      throw new CallError(400, `Описание длиннее ${MAX_DESCRIPTION} символов`);
+    }
+    result.description = text;
   }
   return result;
 }
@@ -157,4 +246,10 @@ function notFound(id: string): never {
   throw new CallError(404, `Звонок ${id} не найден`);
 }
 
-export const callService = new CallService(new CallRepository(database), fileService, statusService, transcriptionService);
+export const callService = new CallService(
+  new CallRepository(database),
+  fileService,
+  statusService,
+  transcriptionService,
+  new TaskRepository(database),
+);

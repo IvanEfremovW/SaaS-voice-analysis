@@ -4,7 +4,8 @@ import { DataProvider } from '#backend/infrastructure/data-provider.ts';
 import { HttpError } from '#backend/infrastructure/http.ts';
 import { ProcessingModule } from '#backend/infrastructure/processing.ts';
 import { CallClient } from '#backend/modules/call/client.ts';
-import type { CallStatus } from '#backend/modules/call/entity.ts';
+import type { RawBody } from '#backend/infrastructure/data-provider.ts';
+import type { CallStatus, NewCallQuery } from '#backend/modules/call/entity.ts';
 import { CallService } from '#backend/modules/call/service.ts';
 import type {
   ProviderAnalysis,
@@ -34,6 +35,9 @@ function providerCall(fields: Partial<ProviderCall>): ProviderCall {
     durationSec: 95,
     fileId: 'f1',
     status: { value: 'UNREVIEWED', reviewerId: null, reviewedAt: null },
+    reviewerId: null,
+    reviewScore: null,
+    description: null,
     rating: null,
     ...fields,
   };
@@ -76,9 +80,9 @@ class FakeCallClient extends CallClient {
   constructor() {
     super(dataProvider);
   }
-  override async list(filter: ProviderCallFilter): Promise<ProviderCall[]> {
+  override async list(filter: ProviderCallFilter): Promise<{ calls: ProviderCall[]; total: number }> {
     this.filters.push(filter);
-    return this.calls;
+    return { calls: this.calls, total: 120 };
   }
   override async get(id: string): Promise<ProviderCall> {
     return this.calls.find((call) => call.id === id)!;
@@ -99,12 +103,45 @@ class FakeCallClient extends CallClient {
     return this.tasks[type] ?? null;
   }
   batches: string[] = [];
+  assigned: string[] = [];
+  scores: string[] = [];
+  /** Plays data_provider's condition: only calls whose reviewer is in onlyIf change. */
+  override async assignReviewer(callIds: string[], reviewerId: string | null, onlyIf?: (string | null)[]): Promise<number> {
+    let updated = 0;
+    for (const call of this.calls.filter((c) => callIds.includes(c.id))) {
+      if (onlyIf && !onlyIf.includes(call.reviewerId)) continue;
+      call.reviewerId = reviewerId;
+      updated++;
+    }
+    this.assigned.push(`${callIds.join(',')} -> ${reviewerId ?? 'nobody'}`);
+    return updated;
+  }
+  uploads: { query: NewCallQuery; contentType: string }[] = [];
+  override async create(query: NewCallQuery, recording: RawBody): Promise<ProviderCall> {
+    this.uploads.push({ query, contentType: recording.contentType });
+    return providerCall({ id: 'c9', userId: query.userId! });
+  }
+  descriptions: string[] = [];
+  override async setDescription(callId: string, description: string | null): Promise<void> {
+    this.descriptions.push(`${callId}: ${description}`);
+  }
+  override async setReviewScore(callId: string, score: number | null): Promise<void> {
+    this.scores.push(`${callId}: ${score}`);
+  }
   override async updateStatuses(callIds: string[], value: CallStatus, reviewerId?: string): Promise<number> {
     this.batches.push(`${callIds.join(',')}: ${value}${reviewerId ? ` by ${reviewerId}` : ''}`);
     return callIds.length;
   }
   override async updateStatus(callId: string, value: CallStatus, reviewerId?: string): Promise<void> {
     this.statuses.push(`${callId}: ${value}${reviewerId ? ` by ${reviewerId}` : ''}`);
+  }
+  deleted: string[] = [];
+  // data_provider refuses these: one is being transcribed, the other is already gone.
+  override async delete(callId: string): Promise<void> {
+    if (callId === 'busy') throw new HttpError(409, 'Звонок нельзя удалить, пока идёт его транскрибация или анализ');
+    if (callId === 'gone') throw new HttpError(404, `Звонок ${callId} не найден`);
+    if (callId === 'broken') throw new HttpError(502, 'data_provider ответил 500');
+    this.deleted.push(callId);
   }
 }
 
@@ -140,8 +177,8 @@ class FakeUserClient extends UserClient {
   constructor() {
     super(dataProvider);
   }
-  override async list(): Promise<ProviderUser[]> {
-    return users;
+  override async list(): Promise<{ users: ProviderUser[]; total: number }> {
+    return { users, total: users.length };
   }
 }
 
@@ -157,11 +194,16 @@ function setup() {
 const isHttpError = (status: number) => (err: HttpError) => err.status === status;
 
 describe('CallService.list', () => {
-  it('adds the names of the employees, newest call first', async () => {
+  it('passes the filters, the sort and the page on, and adds the names of the employees', async () => {
     const { calls, service } = setup();
-    const list = await service.list(anna, { userId: 'u1', from: '2026-11-01T00:00:00.000Z' });
+    const query = {
+      userId: 'u1', status: 'REVIEWED', direction: 'INCOMING', from: '2026-11-01T00:00:00.000Z',
+      sort: 'durationSec', order: 'asc', offset: '50', limit: '50',
+    } as const;
+    const { calls: list, total } = await service.list(anna, query);
 
-    assert.deepEqual(calls.filters, [{ userId: 'u1', status: undefined, from: '2026-11-01T00:00:00.000Z', to: undefined }]);
+    assert.deepEqual(calls.filters, [{ ...query, reviewerId: undefined, to: undefined }]);
+    assert.equal(total, 120);
     assert.deepEqual(
       list.map((call) => [call.id, call.userName]),
       [
@@ -179,43 +221,19 @@ describe('CallService.list', () => {
       startedAt: '2026-11-03T06:00:00.000Z',
       durationSec: 95,
       status: 'UNREVIEWED',
+      reviewer: null,
+      reviewScore: null,
+      description: null,
       rating: 0.5,
     });
   });
 
-  it('filters by direction and sorts by the given column', async () => {
-    const { service } = setup();
-    const incoming = await service.list(anna, { direction: 'INCOMING', sort: 'durationSec', order: 'asc' });
-    assert.deepEqual(
-      incoming.map((call) => call.id),
-      ['c3', 'c1'],
-    );
-
-    const byName = await service.list(anna, { sort: 'userName', order: 'desc' });
-    assert.deepEqual(
-      byName.map((call) => call.userName),
-      ['Борис', 'Анна', '—'],
-    );
-  });
-
-  it('sorts by rating with the calls without one last, whichever the order', async () => {
-    const { service } = setup();
-    assert.deepEqual((await service.list(anna, { sort: 'rating', order: 'desc' })).map((call) => call.id), ['c3', 'c1', 'c2']);
-    assert.deepEqual((await service.list(anna, { sort: 'rating', order: 'asc' })).map((call) => call.id), ['c1', 'c3', 'c2']);
-  });
-
-  it('leaves the status filter to data_provider', async () => {
+  it('an employee can\'t sort by what they don\'t see: the rating and the score', async () => {
     const { calls, service } = setup();
-    await service.list(anna, { status: 'REVIEWED' });
-    assert.equal(calls.filters[0]?.status, 'REVIEWED');
-  });
-
-  it('refuses an unknown sort, order, direction or status, and sorting by direction or status', async () => {
-    const { service } = setup();
-    const invalid = [{ sort: 'fileId' }, { sort: 'direction' }, { sort: 'status' }, { order: 'up' }, { direction: 'SIDEWAYS' }, { status: 'DONE' }];
-    for (const query of invalid) {
-      await assert.rejects(service.list(anna, query as never), isHttpError(400));
-    }
+    await service.list(boris, { sort: 'rating' });
+    await service.list(boris, { sort: 'reviewScore' });
+    await service.list(boris, { sort: 'durationSec' });
+    assert.deepEqual(calls.filters.map((filter) => filter.sort), [undefined, undefined, 'durationSec']);
   });
 });
 
@@ -229,8 +247,8 @@ describe('CallService.get', () => {
       createdAt: '2026-11-04T00:00:00.000Z',
       file: { name: 'f2.wav', sizeBytes: 100 },
       lines: [
-        { start: 0.4, text: 'Здравствуйте!' },
-        { start: 2.1, text: 'Компания «Окна Плюс».' },
+        { start: 0.4, speaker: null, text: 'Здравствуйте!' },
+        { start: 2.1, speaker: null, text: 'Компания «Окна Плюс».' },
       ],
     });
     assert.equal(call.transcriptionTask, null);
@@ -256,9 +274,31 @@ describe('CallService.get', () => {
   it('gives the whole text as one line when the transcription has no phrases', async () => {
     const { calls, service } = setup();
     calls.document = { text: ' Только текст. ' };
-    assert.deepEqual((await service.get(anna, 'c1')).transcription?.lines, [{ start: null, text: 'Только текст.' }]);
+    assert.deepEqual((await service.get(anna, 'c1')).transcription?.lines, [{ start: null, speaker: null, text: 'Только текст.' }]);
     calls.document = {};
     assert.deepEqual((await service.get(anna, 'c1')).transcription?.lines, []);
+  });
+
+  it('tells who says each phrase of a stereo recording, and nothing when it is unknown', async () => {
+    const { calls, service } = setup();
+    calls.document = {
+      utterances: [
+        { text: 'Алло.', start: 0.2, end: 0.8, channel: 'left', role: 'client' },
+        { text: 'Добрый день!', start: 0.5, end: 1.4, channel: 'right', role: 'employee' },
+        { text: 'Эхо.', start: 2, end: 2.5, channel: 'mono', role: 'unknown' },
+        { text: 'Кто-то.', start: 3, end: 3.5, role: 'boss' },
+      ],
+    };
+    const lines = (await service.get(anna, 'c1')).transcription?.lines;
+    assert.deepEqual(
+      lines?.map(({ speaker, text }) => [speaker, text]),
+      [
+        ['client', 'Алло.'],
+        ['employee', 'Добрый день!'],
+        [null, 'Эхо.'],
+        [null, 'Кто-то.'],
+      ],
+    );
   });
 
   it('gives the analysis with the name of its prompt and a comment for every score', async () => {
@@ -349,19 +389,35 @@ describe('an employee and their calls', () => {
     assert.equal(calls.filters[0]?.userId, 'u2');
   });
 
-  it('gets "not found" for another one\'s call, and can\'t work with it', async () => {
-    const { transcription, service } = setup();
-    const notFound = isHttpError(404);
-    await assert.rejects(service.get(boris, 'c1'), notFound);
-    await assert.rejects(service.downloadRecording(boris, 'c1'), notFound);
-    await assert.rejects(service.downloadTranscription(boris, 'c1'), notFound);
-    await assert.rejects(service.requestTranscription(boris, 'c1'), notFound);
-    await assert.rejects(service.requestAnalysis(boris, 'c1'), notFound);
-    assert.deepEqual(transcription.requested, []);
-
+  it('gets "not found" for another one\'s call', async () => {
+    const { service } = setup();
+    await assert.rejects(service.get(boris, 'c1'), isHttpError(404));
+    await assert.rejects(service.downloadRecording(boris, 'c1'), isHttpError(404));
     assert.equal((await service.get(boris, 'c2')).id, 'c2');
-    await service.requestTranscription(boris, 'c2');
-    assert.deepEqual(transcription.requested, ['c2']);
+  });
+
+  it('sees no rating, description, transcription or analysis of their own call, and can\'t ask for them', async () => {
+    const { calls, transcription, analysis, service } = setup();
+    Object.assign(calls.calls[1]!, { rating: 0.7, description: 'Заметка администраторов' });
+    calls.analysis = {
+      id: 'a1', callId: 'c2', promptId: null, scores: [], rating: 0.7, summary: 'Итог', createdAt: '2026-11-05T00:00:00.000Z',
+    };
+    calls.tasks = { TRANSCRIPTION: providerTask({ callId: 'c2', status: 'SUCCEEDED', error: null }) };
+
+    const [own] = (await service.list(boris)).calls;
+    assert.equal(own?.rating, null);
+    assert.equal(own?.description, null);
+    const details = await service.get(boris, 'c2');
+    assert.deepEqual(
+      [details.rating, details.description, details.transcription, details.transcriptionTask, details.analysis, details.analysisTask],
+      [null, null, null, null, null, null],
+    );
+
+    const forbidden = isHttpError(403);
+    await assert.rejects(service.downloadTranscription(boris, 'c2'), forbidden);
+    await assert.rejects(service.requestTranscription(boris, 'c2'), forbidden);
+    await assert.rejects(service.requestAnalysis(boris, 'c2'), forbidden);
+    assert.deepEqual([transcription.requested, analysis.requested], [[], []]);
   });
 });
 
@@ -381,5 +437,124 @@ describe('CallService.setStatuses', () => {
       await assert.rejects(service.setStatuses(anna, input), isHttpError(400));
     }
     assert.deepEqual(calls.batches, []);
+  });
+});
+
+describe('who reviews a call, and the admins\u2019 score', () => {
+  it('admins filter by reviewer and see who has taken a call and its score', async () => {
+    const { calls, service } = setup();
+    Object.assign(calls.calls[0]!, { reviewerId: 'u1', reviewScore: 8 });
+    const { calls: list } = await service.list(anna, { reviewerId: 'none' });
+    assert.equal(calls.filters[0]?.reviewerId, 'none');
+    assert.deepEqual(list.find((call) => call.id === 'c1')?.reviewer, { id: 'u1', name: 'Анна' });
+    assert.equal(list.find((call) => call.id === 'c1')?.reviewScore, 8);
+  });
+
+  it('an employee sees neither, and can\'t filter by reviewer', async () => {
+    const { calls, service } = setup();
+    Object.assign(calls.calls[1]!, { reviewerId: 'u1', reviewScore: 8 });
+    const [own] = (await service.list(boris, { reviewerId: 'u1' })).calls;
+    assert.equal(calls.filters[0]?.reviewerId, undefined);
+    assert.equal(own?.reviewer, null);
+    assert.equal(own?.reviewScore, null);
+    const details = await service.get(boris, 'c2');
+    assert.equal(details.reviewer, null);
+    assert.equal(details.reviewScore, null);
+  });
+
+  it('an admin takes free calls and their own, and skips ones taken by someone else', async () => {
+    const { calls, service } = setup();
+    calls.calls[2]!.reviewerId = 'u9';
+    assert.deepEqual(await service.setReviewer(anna, { ids: ['c1', 'c2', 'c3'], action: 'take' }), { updated: 2, skipped: 1 });
+    assert.deepEqual(calls.calls.map((call) => call.reviewerId), ['u1', 'u1', 'u9']);
+  });
+
+  it('an admin gives back only their own calls', async () => {
+    const { calls, service } = setup();
+    calls.calls[0]!.reviewerId = 'u1';
+    calls.calls[1]!.reviewerId = 'u9';
+    assert.deepEqual(await service.setReviewer(anna, { ids: ['c1', 'c2'], action: 'release' }), { updated: 1, skipped: 1 });
+    assert.deepEqual(calls.calls.map((call) => call.reviewerId), [null, 'u9', null]);
+  });
+
+  it('refuses an employee, no calls or an unknown action', async () => {
+    const { calls, service } = setup();
+    await assert.rejects(service.setReviewer(boris, { ids: ['c2'], action: 'take' }), isHttpError(403));
+    await assert.rejects(service.setReviewer(anna, { ids: [], action: 'take' }), isHttpError(400));
+    await assert.rejects(service.setReviewer(anna, { ids: ['c1'], action: 'give' }), isHttpError(400));
+    assert.deepEqual(calls.assigned, []);
+  });
+
+  it('any admin scores a call from 0 to 10 or clears the score; an employee can\'t', async () => {
+    const { calls, service } = setup();
+    await service.setReviewScore(anna, 'c1', { score: 0 });
+    await service.setReviewScore(anna, 'c1', { score: 10 });
+    await service.setReviewScore(anna, 'c1', { score: null });
+    assert.deepEqual(calls.scores, ['c1: 0', 'c1: 10', 'c1: null']);
+    for (const score of [11, -1, 7.5, '8', undefined]) {
+      await assert.rejects(service.setReviewScore(anna, 'c1', { score }), isHttpError(400), String(score));
+    }
+    await assert.rejects(service.setReviewScore(boris, 'c2', { score: 5 }), isHttpError(403));
+  });
+});
+
+describe('CallService.create', () => {
+  const recording: RawBody = { body: new Blob(['RIFF']).stream(), contentType: 'audio/wav' };
+
+  it('lets an admin upload a call, sending on only the filled fields', async () => {
+    const { calls, service } = setup();
+    const query = { userId: 'u2', clientPhone: '+79001234567', direction: 'INCOMING', startedAt: '2026-11-29T07:15:00.000Z', name: 'call.wav', extra: 'x', durationSec: '105', empty: '' };
+    const call = await service.create(anna, query as NewCallQuery, recording);
+    assert.deepEqual(calls.uploads, [
+      {
+        // No durationSec: data_provider reads the length from the recording.
+        query: { userId: 'u2', clientPhone: '+79001234567', direction: 'INCOMING', startedAt: '2026-11-29T07:15:00.000Z', name: 'call.wav' },
+        contentType: 'audio/wav',
+      },
+    ]);
+    assert.equal(call.id, 'c9');
+    assert.equal(call.userName, 'Борис');
+  });
+
+  it('refuses an employee', async () => {
+    const { calls, service } = setup();
+    await assert.rejects(service.create(boris, { userId: 'u2' }, recording), isHttpError(403));
+    assert.deepEqual(calls.uploads, []);
+  });
+});
+
+describe('CallService.delete', () => {
+  const root: User = { id: 'u0', name: 'Root', email: 'root@example.com', role: 'SYSTEM_ADMIN' };
+
+  it('only the system admin deletes a call', async () => {
+    const { calls, service } = setup();
+    await service.delete(root, 'c1');
+    assert.deepEqual(calls.deleted, ['c1']);
+    await assert.rejects(service.delete(anna, 'c2'), isHttpError(403));
+    await assert.rejects(service.delete(boris, 'c2'), isHttpError(403));
+    await assert.rejects(service.delete(root, 'busy'), isHttpError(409));
+    assert.deepEqual(calls.deleted, ['c1']);
+  });
+
+  it('deletes many, skipping the calls being processed or already gone', async () => {
+    const { calls, service } = setup();
+    assert.deepEqual(await service.deleteMany(root, { ids: ['c1', 'busy', 'c2', 'gone', 'c1'] }), { deleted: 2, skipped: 2 });
+    assert.deepEqual(calls.deleted, ['c1', 'c2']);
+    // Anything else stops it: it is not about one call.
+    await assert.rejects(service.deleteMany(root, { ids: ['c3', 'broken', 'c4'] }), isHttpError(502));
+    assert.deepEqual(calls.deleted, ['c1', 'c2', 'c3']);
+    await assert.rejects(service.deleteMany(root, { ids: [] }), isHttpError(400));
+    await assert.rejects(service.deleteMany(anna, { ids: ['c1'] }), isHttpError(403));
+  });
+});
+
+describe('CallService.setDescription', () => {
+  it('any admin writes or clears the description; an employee can\'t', async () => {
+    const { calls, service } = setup();
+    await service.setDescription(anna, 'c1', { description: 'Клиент просил перезвонить' });
+    await service.setDescription(anna, 'c1', { description: null });
+    assert.deepEqual(calls.descriptions, ['c1: Клиент просил перезвонить', 'c1: null']);
+    await assert.rejects(service.setDescription(anna, 'c1', { description: 5 }), isHttpError(400));
+    await assert.rejects(service.setDescription(boris, 'c2', { description: 'x' }), isHttpError(403));
   });
 });

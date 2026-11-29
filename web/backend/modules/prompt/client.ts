@@ -10,8 +10,9 @@ export class PromptClient {
     this.#dataProvider = dataProvider;
   }
 
-  async list(): Promise<ProviderPrompt[]> {
-    return (await this.#dataProvider.get<{ prompts: ProviderPrompt[] }>('/prompts')).prompts;
+  /** All prompts, or one page of them, with the number of all prompts. */
+  async list(page?: { offset?: string; limit?: string }): Promise<{ prompts: ProviderPrompt[]; total: number }> {
+    return this.#dataProvider.get<{ prompts: ProviderPrompt[]; total: number }>('/prompts', page);
   }
 
   async get(id: string): Promise<ProviderPrompt> {

@@ -25,6 +25,9 @@ export type Prompt = {
   updatedAt: string;
 };
 
+/** One page of prompts (or all of them), with the number of all prompts. */
+export type PromptPage = { prompts: Prompt[]; total: number };
+
 export type CategoryInput = {
   name: string;
   description?: string;
