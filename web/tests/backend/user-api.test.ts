@@ -5,6 +5,7 @@ import { after, afterEach, before, describe, it, mock } from 'node:test';
 import { HttpError } from '#backend/infrastructure/http.ts';
 import { handleUserRequest } from '#backend/modules/user/api.ts';
 import type { User } from '#backend/modules/user/entity.ts';
+import { authService } from '#backend/modules/auth/service.ts';
 import { userService } from '#backend/modules/user/service.ts';
 
 const anna: User = { id: 'u1', name: 'Анна', email: 'anna@example.com', role: 'ADMIN' };
@@ -24,13 +25,13 @@ afterEach(() => mock.restoreAll());
 
 describe('user routes', () => {
   it('GET /api/me gives the current user', async () => {
-    mock.method(userService, 'current', async () => anna);
+    mock.method(authService, 'current', async () => anna);
     const res = await fetch(`${base}/api/me`);
     assert.deepEqual(await res.json(), { user: anna });
   });
 
   it('DELETE /api/users/:id deletes on behalf of the current user', async () => {
-    mock.method(userService, 'current', async () => anna);
+    mock.method(authService, 'current', async () => anna);
     const remove = mock.method(userService, 'delete', async () => {});
     const res = await fetch(`${base}/api/users/u2`, { method: 'DELETE' });
     assert.equal(res.status, 204);
@@ -38,7 +39,7 @@ describe('user routes', () => {
   });
 
   it('passes on why a user cannot be deleted', async () => {
-    mock.method(userService, 'current', async () => anna);
+    mock.method(authService, 'current', async () => anna);
     mock.method(userService, 'delete', async () => Promise.reject(new HttpError(409, 'The user still has calls')));
     const res = await fetch(`${base}/api/users/u2`, { method: 'DELETE' });
     assert.equal(res.status, 409);

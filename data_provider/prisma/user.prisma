@@ -1,6 +1,9 @@
+/// USER: an employee. ADMIN: also reviews calls. SYSTEM_ADMIN: also manages users and prompts; there is
+/// exactly one, made at start from SYSTEM_ADMIN_EMAIL (app/modules/data/user/service.ts), never through the API.
 enum UserRole {
   USER
   ADMIN
+  SYSTEM_ADMIN
 }
 
 model User {
@@ -13,6 +16,7 @@ model User {
   calls         Call[]
   // Relation-only field (no column): the call statuses this user marked REVIEWED.
   reviews       Status[]
+  sessions      Session[]
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
 

@@ -7,45 +7,45 @@
 // PATCH  /api/prompts/:id/categories/:cid  { name?, description? }  -> { category }
 // DELETE /api/prompts/:id/categories/:cid                          -> 204
 //
-// Admins only (403 for others).
+// The system admin only (403 for others).
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { handleRoutes, readJson, sendJson } from '#backend/infrastructure/http.ts';
 import type { Route } from '#backend/infrastructure/http.ts';
-import { userService } from '#backend/modules/user/service.ts';
+import { authService } from '#backend/modules/auth/service.ts';
 import { promptService } from './service.ts';
 
 const routes: Route[] = [
   {
     method: 'GET',
     pattern: /^\/api\/prompts$/,
-    handler: async (req, res) => sendJson(res, 200, { prompts: await promptService.list(await userService.current(req)) }),
+    handler: async (req, res) => sendJson(res, 200, { prompts: await promptService.list(await authService.current(req)) }),
   },
   {
     method: 'POST',
     pattern: /^\/api\/prompts$/,
     handler: async (req, res) => {
-      const prompt = await promptService.create(await userService.current(req), await readJson(req));
+      const prompt = await promptService.create(await authService.current(req), await readJson(req));
       sendJson(res, 201, { prompt });
     },
   },
   {
     method: 'GET',
     pattern: /^\/api\/prompts\/([^/]+)$/,
-    handler: async (req, res, _, id) => sendJson(res, 200, { prompt: await promptService.get(await userService.current(req), id) }),
+    handler: async (req, res, _, id) => sendJson(res, 200, { prompt: await promptService.get(await authService.current(req), id) }),
   },
   {
     method: 'PATCH',
     pattern: /^\/api\/prompts\/([^/]+)$/,
     handler: async (req, res, _, id) => {
-      sendJson(res, 200, { prompt: await promptService.update(await userService.current(req), id, await readJson(req)) });
+      sendJson(res, 200, { prompt: await promptService.update(await authService.current(req), id, await readJson(req)) });
     },
   },
   {
     method: 'DELETE',
     pattern: /^\/api\/prompts\/([^/]+)$/,
     handler: async (req, res, _, id) => {
-      await promptService.delete(await userService.current(req), id);
+      await promptService.delete(await authService.current(req), id);
       res.writeHead(204).end();
     },
   },
@@ -53,7 +53,7 @@ const routes: Route[] = [
     method: 'POST',
     pattern: /^\/api\/prompts\/([^/]+)\/categories$/,
     handler: async (req, res, _, id) => {
-      const category = await promptService.addCategory(await userService.current(req), id, await readJson(req));
+      const category = await promptService.addCategory(await authService.current(req), id, await readJson(req));
       sendJson(res, 201, { category });
     },
   },
@@ -61,7 +61,7 @@ const routes: Route[] = [
     method: 'PATCH',
     pattern: /^\/api\/prompts\/([^/]+)\/categories\/([^/]+)$/,
     handler: async (req, res, _, id, categoryId) => {
-      const category = await promptService.updateCategory(await userService.current(req), id, categoryId, await readJson(req));
+      const category = await promptService.updateCategory(await authService.current(req), id, categoryId, await readJson(req));
       sendJson(res, 200, { category });
     },
   },
@@ -69,7 +69,7 @@ const routes: Route[] = [
     method: 'DELETE',
     pattern: /^\/api\/prompts\/([^/]+)\/categories\/([^/]+)$/,
     handler: async (req, res, _, id, categoryId) => {
-      await promptService.deleteCategory(await userService.current(req), id, categoryId);
+      await promptService.deleteCategory(await authService.current(req), id, categoryId);
       res.writeHead(204).end();
     },
   },

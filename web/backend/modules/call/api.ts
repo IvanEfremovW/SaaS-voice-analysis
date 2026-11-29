@@ -5,12 +5,12 @@
 // GET   /api/calls/:id/transcription    -> the transcription file
 // POST  /api/calls/:id/transcription    -> 204  (deletes the old transcription and its analysis, asks for a new one)
 // POST  /api/calls/:id/analysis         -> 204  (deletes the old analysis, asks for a new one with the default prompt)
-// PATCH /api/calls/:id/status  { status: "REVIEWED" | "UNREVIEWED" }  -> 204  (admins only)
+// PATCH /api/calls/:id/status  { status: "REVIEWED" | "UNREVIEWED" }  -> 204  (admins and the system admin)
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { handleRoutes, readJson, sendFile, sendJson } from '#backend/infrastructure/http.ts';
 import type { Route } from '#backend/infrastructure/http.ts';
-import { userService } from '#backend/modules/user/service.ts';
+import { authService } from '#backend/modules/auth/service.ts';
 import type { CallQuery, CallStatus } from './entity.ts';
 import { callService } from './service.ts';
 
@@ -60,7 +60,7 @@ const routes: Route[] = [
     pattern: /^\/api\/calls\/([^/]+)\/status$/,
     handler: async (req, res, _, id) => {
       const { status } = await readJson<{ status: CallStatus }>(req);
-      await callService.setStatus(await userService.current(req), id, status);
+      await callService.setStatus(await authService.current(req), id, status);
       res.writeHead(204).end();
     },
   },

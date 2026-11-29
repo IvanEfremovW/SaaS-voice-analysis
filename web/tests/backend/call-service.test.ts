@@ -144,7 +144,7 @@ function setup() {
   const calls = new FakeCallClient();
   const transcription = new FakeModule('transcription');
   const analysis = new FakeModule('analysis');
-  const userService = new UserService(new FakeUserClient(), 'anna@example.com');
+  const userService = new UserService(new FakeUserClient());
   const service = new CallService(calls, userService, new FakePromptClient(), transcription, analysis);
   return { calls, transcription, analysis, service };
 }
@@ -322,7 +322,13 @@ describe('CallService.setStatus', () => {
     assert.deepEqual(calls.statuses, ['c1: REVIEWED by u1', 'c1: UNREVIEWED']);
   });
 
-  it('refuses anyone else, and an unknown status', async () => {
+  it('lets the system admin review too', async () => {
+    const { calls, service } = setup();
+    await service.setStatus({ ...boris, role: 'SYSTEM_ADMIN' }, 'c1', 'REVIEWED');
+    assert.deepEqual(calls.statuses, ['c1: REVIEWED by u2']);
+  });
+
+  it('refuses an employee, and an unknown status', async () => {
     const { calls, service } = setup();
     await assert.rejects(service.setStatus(boris, 'c1', 'REVIEWED'), isHttpError(403));
     await assert.rejects(service.setStatus(anna, 'c1', 'DONE' as CallStatus), isHttpError(400));

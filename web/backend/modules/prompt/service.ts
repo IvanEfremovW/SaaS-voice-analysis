@@ -1,11 +1,12 @@
 import { dataProvider } from '#backend/infrastructure/data-provider.ts';
 import { HttpError } from '#backend/infrastructure/http.ts';
 import type { User } from '#backend/modules/user/entity.ts';
+import { checkSystemAdmin } from '#backend/modules/user/roles.ts';
 import { PromptClient } from './client.ts';
 import type { CategoryInput, Prompt, PromptCategory, PromptInput } from './entity.ts';
 import type { ProviderCategory, ProviderPrompt } from './types.ts';
 
-/** Prompts are seen and changed only by admins. data_provider checks the values and the rules (names, default). */
+/** Prompts are seen and changed only by the system admin. data_provider checks the values and the rules (names, default). */
 export class PromptService {
   #client: PromptClient;
 
@@ -55,7 +56,7 @@ export class PromptService {
 }
 
 function checkAdmin(by: User): void {
-  if (by.role !== 'ADMIN') throw new HttpError(403, 'Промты доступны только администратору');
+  checkSystemAdmin(by, 'Промты доступны только системному администратору');
 }
 
 /** Only the known fields go on to data_provider. */

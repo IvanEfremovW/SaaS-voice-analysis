@@ -7,7 +7,7 @@ import { handleCallRequest } from '#backend/modules/call/api.ts';
 import type { Call } from '#backend/modules/call/entity.ts';
 import { callService } from '#backend/modules/call/service.ts';
 import type { User } from '#backend/modules/user/entity.ts';
-import { userService } from '#backend/modules/user/service.ts';
+import { authService } from '#backend/modules/auth/service.ts';
 
 let base: string;
 let server: http.Server;
@@ -76,7 +76,7 @@ describe('call routes', () => {
 
   it('PATCH /api/calls/:id/status changes the status as the current user', async () => {
     const anna: User = { id: 'u1', name: 'Анна', email: 'anna@example.com', role: 'ADMIN' };
-    mock.method(userService, 'current', async () => anna);
+    mock.method(authService, 'current', async () => anna);
     const setStatus = mock.method(callService, 'setStatus', async () => {});
     const res = await fetch(`${base}/api/calls/c1/status`, { method: 'PATCH', body: JSON.stringify({ status: 'REVIEWED' }) });
     assert.equal(res.status, 204);

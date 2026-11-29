@@ -10,9 +10,10 @@ import type { CategoryInput, PromptInput } from '#backend/modules/prompt/entity.
 import { PromptService, promptService } from '#backend/modules/prompt/service.ts';
 import type { ProviderCategory, ProviderPrompt } from '#backend/modules/prompt/types.ts';
 import type { User } from '#backend/modules/user/entity.ts';
-import { userService } from '#backend/modules/user/service.ts';
+import { authService } from '#backend/modules/auth/service.ts';
 
-const anna: User = { id: 'u1', name: 'Анна', email: 'anna@example.com', role: 'ADMIN' };
+const anna: User = { id: 'u1', name: 'Анна', email: 'anna@example.com', role: 'SYSTEM_ADMIN' };
+const olga: User = { id: 'u3', name: 'Ольга', email: 'olga@example.com', role: 'ADMIN' };
 const boris: User = { id: 'u2', name: 'Борис', email: 'boris@example.com', role: 'USER' };
 const category: ProviderCategory = { id: 'cat1', name: 'Приветствие', description: '' };
 const prompt: ProviderPrompt = {
@@ -47,7 +48,7 @@ class FakePromptClient extends PromptClient {
 }
 
 describe('PromptService', () => {
-  it('gives admins the prompts with only the fields the pages need', async () => {
+  it('gives the system admin the prompts with only the fields the pages need', async () => {
     const prompts = await new PromptService(new FakePromptClient()).list(anna);
     assert.deepEqual(prompts, [prompt]);
   });
@@ -61,9 +62,10 @@ describe('PromptService', () => {
     assert.deepEqual(client.sent, [{ name: 'Продажи' }, { text: 'Новый текст', isDefault: true }, { name: 'Тон', description: '' }]);
   });
 
-  it('refuses everyone but admins', async () => {
+  it('refuses everyone but the system admin, admins too', async () => {
     const service = new PromptService(new FakePromptClient());
     const forbidden = (err: HttpError) => err.status === 403;
+    await assert.rejects(service.list(olga), forbidden);
     await assert.rejects(service.list(boris), forbidden);
     await assert.rejects(service.create(boris, { name: 'x' }), forbidden);
     await assert.rejects(service.deleteCategory(boris, 'p1', 'cat1'), forbidden);
@@ -85,7 +87,7 @@ afterEach(() => mock.restoreAll());
 
 describe('prompt routes', () => {
   it('POST /api/prompts creates a prompt as the current user (201)', async () => {
-    mock.method(userService, 'current', async () => anna);
+    mock.method(authService, 'current', async () => anna);
     const create = mock.method(promptService, 'create', async () => prompt);
     const res = await fetch(`${base}/api/prompts`, { method: 'POST', body: JSON.stringify({ name: 'Продажи' }) });
     assert.equal(res.status, 201);
@@ -94,7 +96,7 @@ describe('prompt routes', () => {
   });
 
   it('category routes pass the prompt and the category', async () => {
-    mock.method(userService, 'current', async () => anna);
+    mock.method(authService, 'current', async () => anna);
     const update = mock.method(promptService, 'updateCategory', async () => category);
     const remove = mock.method(promptService, 'deleteCategory', async () => {});
     const body = JSON.stringify({ name: 'Тон' });
@@ -104,10 +106,10 @@ describe('prompt routes', () => {
     assert.deepEqual(remove.mock.calls[0]?.arguments, [anna, 'p1', 'cat1']);
   });
 
-  it('answers 403 to a user who is not an admin', async () => {
-    mock.method(userService, 'current', async () => boris);
+  it('answers 403 to a user who is not the system admin', async () => {
+    mock.method(authService, 'current', async () => boris);
     const res = await fetch(`${base}/api/prompts`);
     assert.equal(res.status, 403);
-    assert.equal((await res.json()).error, 'Промты доступны только администратору');
+    assert.equal((await res.json()).error, 'Промты доступны только системному администратору');
   });
 });

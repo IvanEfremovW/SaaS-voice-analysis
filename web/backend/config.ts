@@ -11,6 +11,6 @@ export const config = {
   dataProviderUrl: required('DATA_PROVIDER_URL'),
   transcriptionUrl: required('TRANSCRIPTION_URL'),
   analysisUrl: required('ANALYSIS_URL'),
-  // There is no login yet: every visitor acts as this user.
-  currentUserEmail: required('CURRENT_USER_EMAIL'),
+  // "true" where the site runs on https: the browser then sends the session cookie only over https.
+  sessionCookieSecure: process.env.SESSION_COOKIE_SECURE === 'true',
 };

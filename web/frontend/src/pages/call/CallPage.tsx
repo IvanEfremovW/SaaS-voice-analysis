@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Form, Link, useActionData, useLoaderData, useNavigation, useRevalidator } from 'react-router';
 import type { CallDetails, TaskInfo, TranscriptLine } from '#backend/modules/call/entity.ts';
 import { StatusBadge } from '#frontend/components/StatusBadge.tsx';
-import { useCurrentUser } from '#frontend/currentUser.ts';
+import { canReview, useCurrentUser } from '#frontend/currentUser.ts';
 import { DIRECTION_LABELS, TASK_STATUS_LABELS, formatDate, formatDuration, formatRating, formatSize } from '#frontend/format.ts';
 import type { CallIntent, callAction, callLoader } from './route.ts';
 
@@ -150,7 +150,7 @@ function ReviewStatus({ call, error, disabled }: { call: CallDetails; error: str
           {call.review.reviewerName ?? 'удалённый пользователь'}, {formatDate(call.review.reviewedAt)}
         </span>
       )}
-      {me.role === 'ADMIN' && (
+      {canReview(me) && (
         <button type="submit" name="intent" value={next} disabled={disabled}>
           {next === 'REVIEWED' ? 'Отметить проверенным' : 'Снять отметку'}
         </button>

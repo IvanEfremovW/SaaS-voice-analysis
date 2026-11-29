@@ -1,5 +1,10 @@
-export const USER_ROLES = ['USER', 'ADMIN'] as const;
+/** USER: an employee. ADMIN: also reviews calls. SYSTEM_ADMIN: also manages users and prompts. */
+export const USER_ROLES = ['USER', 'ADMIN', 'SYSTEM_ADMIN'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
+
+/** The roles the API gives. There is exactly one SYSTEM_ADMIN, made at start from SYSTEM_ADMIN_EMAIL. */
+export const ASSIGNABLE_ROLES = ['USER', 'ADMIN'] as const;
+export type AssignableRole = (typeof ASSIGNABLE_ROLES)[number];
 
 /** The user never includes the password or its hash. */
 export type User = {
@@ -18,7 +23,7 @@ export type CreateUserInput = {
   /** Only its hash is stored. */
   password: string;
   /** USER if omitted */
-  role?: UserRole;
+  role?: AssignableRole;
 };
 
 /** The password is changed separately, with PUT /users/:id/password. */

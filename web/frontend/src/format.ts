@@ -21,6 +21,7 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 export const ROLE_LABELS: Record<UserRole, string> = {
   USER: 'Сотрудник',
   ADMIN: 'Администратор',
+  SYSTEM_ADMIN: 'Системный администратор',
 };
 
 /** "01.11.2026, 09:00" in the browser's time zone */

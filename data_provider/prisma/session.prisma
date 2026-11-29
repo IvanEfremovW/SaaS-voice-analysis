@@ -1,0 +1,16 @@
+/// A login. The browser keeps a random token; only its hash is stored, so the table alone lets nobody log in.
+/// Ends at expires_at, when it is deleted, or when the user is deleted or gets a new password.
+model Session {
+  id         String   @id @default(uuid())
+  user_id    String
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  /// sha256 (hex) of the token
+  token_hash String   @unique
+  /// Moves on while the session is used (see app/modules/data/session/service.ts)
+  expires_at DateTime
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  @@index([user_id])
+  @@map("session")
+}

@@ -4,6 +4,7 @@ import { analysisModule, transcriptionModule } from '#backend/infrastructure/pro
 import type { ProcessingModule } from '#backend/infrastructure/processing.ts';
 import { PromptClient } from '#backend/modules/prompt/client.ts';
 import type { User } from '#backend/modules/user/entity.ts';
+import { canReview } from '#backend/modules/user/roles.ts';
 import { userService } from '#backend/modules/user/service.ts';
 import type { UserService } from '#backend/modules/user/service.ts';
 import { CallClient } from './client.ts';
@@ -127,9 +128,9 @@ export class CallService {
     await this.#analysis.request(id);
   }
 
-  /** Only an admin reviews calls; REVIEWED records them as the reviewer. */
+  /** Admins and the system admin review calls; REVIEWED records them as the reviewer. */
   async setStatus(by: User, id: string, status: CallStatus): Promise<void> {
-    if (by.role !== 'ADMIN') throw new HttpError(403, 'Отмечать звонки проверенными может только администратор');
+    if (!canReview(by)) throw new HttpError(403, 'Отмечать звонки проверенными может только администратор');
     if (!STATUSES.includes(status)) throw new HttpError(400, `Поле "status" должно быть одним из: ${STATUSES.join(', ')}`);
     await this.#calls.updateStatus(id, status, status === 'REVIEWED' ? by.id : undefined);
   }

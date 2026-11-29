@@ -11,3 +11,13 @@ export async function currentUserLoader() {
 export function useCurrentUser(): User {
   return useRouteLoaderData<typeof currentUserLoader>('root')!;
 }
+
+/** Admins and the system admin mark calls reviewed (the backend checks the same). */
+export function canReview(user: User): boolean {
+  return user.role === 'ADMIN' || user.role === 'SYSTEM_ADMIN';
+}
+
+/** Only the system admin manages users and prompts. */
+export function isSystemAdmin(user: User): boolean {
+  return user.role === 'SYSTEM_ADMIN';
+}
