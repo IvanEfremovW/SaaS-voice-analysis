@@ -123,9 +123,10 @@ services:
     environment:
       DATA_PROVIDER_URL: http://data_provider:8030
       CELERY_BROKER_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
-      LLM_BASE_URL: ${LLM_BASE_URL:?set it in the env file}
+      # Without an address the system still starts; only analyses fail, saying the address is missing.
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:?set it in the env file}
+      LLM_MODEL: ${LLM_MODEL:-qwen3.6-35b-32k}
       LLM_JSON_MODE: ${LLM_JSON_MODE:-false}
     depends_on:
       rabbitmq:

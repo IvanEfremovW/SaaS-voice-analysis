@@ -10,7 +10,7 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 DATA_PROVIDER_URL = os.getenv("DATA_PROVIDER_URL", "http://127.0.0.1:8030")
 CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "amqp://transcription:transcription-local@127.0.0.1:5672//")
 
-# OpenAI-совместимый API модели: у заказчика — Qwen, в разработке — Ollama из docker-compose.dev.yml.
+# OpenAI-совместимый API модели (Qwen); адрес и ключ — в env-файле, в репозиторий они не попадают.
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "qwen3.6-35b-32k")
