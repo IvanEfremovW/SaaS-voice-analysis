@@ -145,6 +145,18 @@ def test_api_creates_the_task_and_queues_it():
     client.post("/api/v1/calls/c1/transcription", json={"variant_id": "vad_5s_beam1", "beam_size": 2})
     assert source.created[-1] == ("c1", "TRANSCRIPTION", {"variant_id": "vad_5s_beam1", "beam_size": 2})
 
+    client.post("/api/v1/calls/c1/transcription", json={"channel_mode": "mix", "employee_channel": "left"})
+    assert source.created[-1] == ("c1", "TRANSCRIPTION", {"channel_mode": "mix", "employee_channel": "left"})
+
+
+def test_transcription_openapi_lists_channel_options():
+    schema = create_app(FakeSource(), RecordedQueue()).openapi()
+    body = schema["paths"]["/api/v1/calls/{call_id}/transcription"]["post"]["requestBody"]
+    options = body["content"]["application/json"]["schema"]["properties"]
+    assert options["channel_mode"]["default"] == "separate"
+    assert set(options["channel_mode"]["enum"]) == {"separate", "mix"}
+    assert set(options["employee_channel"]["anyOf"][0]["enum"]) == {"left", "right"}
+
 
 @pytest.mark.parametrize("options", [{"variant_id": "nope"}, {"unknown": 1}, {"mode": "vad"}])
 def test_api_refuses_wrong_options_before_creating_a_task(options):
