@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from demo import app as demo_app
 from demo.variants import load_variants
-from stt.interfaces import BaseTranscriber, TranscriptionResult
+from stt.interfaces import BaseTranscriber, TranscriptionResult, TranscriptionSegment
 
 
 class RecordingTranscriber(BaseTranscriber):
@@ -75,6 +75,34 @@ def test_failed_variant_does_not_block_next(monkeypatch: pytest.MonkeyPatch) -> 
         assert client.post("/api/transcribe/tone", files={"file": ("x.wav", wav_bytes())}).status_code == 503
         assert client.post("/api/transcribe/full_audio", files={"file": ("x.wav", wav_bytes())}).status_code == 200
         assert client.post("/api/transcribe/full_audio", files={"file": ("x.exe", b"bad")}).status_code == 400
+
+
+def test_demo_transcribes_dual_mono_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    class TextTranscriber(RecordingTranscriber):
+        def transcribe(self, audio: str | Path | np.ndarray, **kwargs: object) -> TranscriptionResult:
+            super().transcribe(audio, **kwargs)
+            return TranscriptionResult(
+                text="Здравствуйте", language="ru", language_probability=1, duration=2,
+                segments=[TranscriptionSegment(
+                    id=0, start=0.1, end=0.6, text="Здравствуйте",
+                    avg_logprob=0, no_speech_prob=0,
+                )],
+            )
+
+    rng = np.random.default_rng(7)
+    common = rng.normal(0, 0.1, 32000).astype(np.float32)
+    right = common + rng.normal(0, 0.02, 32000).astype(np.float32)
+    audio = BytesIO()
+    sf.write(audio, np.column_stack((common, right)), 16000, format="WAV")
+    model = TextTranscriber()
+    monkeypatch.setattr(demo_app, "get_stt_service", lambda: model)
+    with TestClient(demo_app.app) as client:
+        response = client.post("/api/transcribe/full_audio", files={"file": ("call.wav", audio.getvalue())})
+    assert response.status_code == 200, response.text
+    assert len(model.calls) == 1
+    assert [(part["channel"], part["role"]) for part in response.json()["transcript"]["segments"]] == [
+        ("mono", "unknown"),
+    ]
 
 
 def test_custom_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

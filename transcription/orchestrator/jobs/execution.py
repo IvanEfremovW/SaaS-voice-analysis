@@ -108,9 +108,10 @@ def execute_job(job_id: UUID, path: Path, saved_options: JobOptions | None) -> J
         loader = LocalMockAudioLoader()
         if options.mode != "vad":
             channel_audio, sr = loader.load_channels(path)
-            tracks = channels_of(channel_audio) if options.channel_mode == "separate" else []
+            detected_tracks = channels_of(channel_audio)
+            tracks = detected_tracks if options.channel_mode == "separate" else []
             audio = channel_audio.mean(axis=1)
-            mixed_channel = "mono" if channel_audio.shape[1] == 1 else "mixed"
+            mixed_channel = "mono" if detected_tracks[0][0] == "mono" else "mixed"
         else:
             audio, sr = loader.load(path)
             tracks = []

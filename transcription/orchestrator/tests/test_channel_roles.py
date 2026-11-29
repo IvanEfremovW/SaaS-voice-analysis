@@ -8,7 +8,7 @@ import soundfile as sf
 
 from audio_decode import PyAVAudioDecoder
 from audio_preprocessing.pipeline import AudioPipelineResult
-from orchestrator.channel_roles import ChannelAwareTranscriber
+from orchestrator.channel_roles import ChannelAwareTranscriber, has_duplicate_channels
 from orchestrator.jobs.execution import execute_job
 from orchestrator.jobs.models import JobOptions
 from orchestrator.loaders import LocalMockAudioLoader
@@ -36,8 +36,9 @@ class SignTranscriber(BaseTranscriber):
 
 
 def make_audio(path: Path, *, stereo: bool = True) -> None:
-    left = np.full(16000, 0.2, dtype=np.float32)
-    right = np.full(16000, -0.3, dtype=np.float32)
+    time = np.arange(16000) / 16000
+    left = (0.2 + 0.05 * np.sin(2 * np.pi * 200 * time)).astype(np.float32)
+    right = (-0.3 + 0.05 * np.sin(2 * np.pi * 300 * time)).astype(np.float32)
     sf.write(path, np.column_stack((left, right)) if stereo else left, 16000)
 
 
@@ -48,6 +49,7 @@ def test_channel_decoder_and_pipeline_preserve_overlapping_roles(tmp_path: Path)
     assert samples.shape == (16000, 2)
     assert sr == 16000
     assert samples[:, 0].mean() > 0 and samples[:, 1].mean() < 0
+    assert not has_duplicate_channels(samples)
 
     result = CallProcessingPipeline(LocalMockAudioLoader(), SignTranscriber()).run(path)
     assert [(part.channel, part.role, part.text) for part in result.segments] == [
@@ -123,3 +125,23 @@ def test_job_mono_keeps_unknown_role(tmp_path: Path, monkeypatch) -> None:
     assert [(part.channel, part.role) for part in output.result.segments] == [
         ("mono", "unknown"),
     ]
+
+
+def test_stereo_with_same_conversation_is_transcribed_once(tmp_path: Path, monkeypatch) -> None:
+    """Два почти одинаковых канала не должны удваивать каждую реплику."""
+    rng = np.random.default_rng(42)
+    common = rng.normal(0, 0.1, 32000).astype(np.float32)
+    right = common + rng.normal(0, 0.02, 32000).astype(np.float32)
+    path = tmp_path / "dual-mono.wav"
+    sf.write(path, np.column_stack((common, right)), 16000)
+
+    direct = ChannelAwareTranscriber(SignTranscriber()).transcribe(path)
+    assert [(part.channel, part.role) for part in direct.segments] == [("mono", "unknown")]
+
+    piped = CallProcessingPipeline(LocalMockAudioLoader(), SignTranscriber()).run(path)
+    assert [(part.channel, part.role) for part in piped.segments] == [("mono", "unknown")]
+
+    monkeypatch.setattr("orchestrator.jobs.execution.get_job_transcriber", lambda *args: SignTranscriber())
+    job = execute_job(uuid4(), path, JobOptions(mode="stt"))
+    assert job.result is not None
+    assert [(part.channel, part.role) for part in job.result.segments] == [("mono", "unknown")]

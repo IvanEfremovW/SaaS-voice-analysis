@@ -1,5 +1,6 @@
 """Назначение ролей каналам и объединение независимых результатов STT."""
 
+import logging
 import os
 from pathlib import Path
 from typing import Literal, cast
@@ -13,6 +14,29 @@ from stt.interfaces import (
 
 EmployeeChannel = Literal["left", "right"]
 ChannelMode = Literal["separate", "mix"]
+logger = logging.getLogger("Orchestrator.ChannelRoles")
+
+
+def has_duplicate_channels(audio: np.ndarray) -> bool:
+    """Выявляет стерео с одним разговором в обеих дорожках.
+
+    Проверяется вся запись с ограниченным числом отсчётов. Корреляция не зависит
+    от разницы громкости каналов; независимые телефонные дорожки почти не коррелируют.
+    """
+    if audio.ndim != 2 or audio.shape[1] != 2 or len(audio) < 512:
+        return False
+    stride = max(1, len(audio) // 500_000)
+    sample = audio[::stride]
+    left = sample[:, 0].astype(np.float64)
+    right = sample[:, 1].astype(np.float64)
+    left -= left.mean()
+    right -= right.mean()
+    left_power = float(np.dot(left, left))
+    right_power = float(np.dot(right, right))
+    if left_power < 1e-8 or right_power < 1e-8:
+        return False
+    correlation = float(np.dot(left, right) / np.sqrt(left_power * right_power))
+    return correlation >= 0.97
 
 
 def default_employee_channel() -> EmployeeChannel:
@@ -30,6 +54,9 @@ def channels_of(audio: np.ndarray) -> list[tuple[AudioChannel, np.ndarray]]:
         raise ValueError("Ожидается моно или два канала (отсчёты, каналы)")
     if audio.shape[1] == 1:
         return [("mono", audio[:, 0])]
+    if has_duplicate_channels(audio):
+        logger.info("Каналы содержат один разговор: распознавание как моно")
+        return [("mono", audio.mean(axis=1))]
     return [("left", audio[:, 0]), ("right", audio[:, 1])]
 
 
